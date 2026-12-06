@@ -27,6 +27,9 @@ pub struct Dwell<T> {
     config: DwellConfig,
     /// The target under the pointer, where the rest started and when.
     rest: Option<Rest<T>>,
+    /// While set, nothing is dwelt on until the pointer moves away from
+    /// this point.
+    paused_at: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +43,11 @@ struct Rest<T> {
 
 impl<T: Clone + PartialEq> Dwell<T> {
     pub fn new(config: DwellConfig) -> Self {
-        Self { config, rest: None }
+        Self {
+            config,
+            rest: None,
+            paused_at: None,
+        }
     }
 
     pub fn config(&self) -> DwellConfig {
@@ -53,6 +60,13 @@ impl<T: Clone + PartialEq> Dwell<T> {
 
     /// Reports the pointer position and the target under it.
     pub fn pointer_moved(&mut self, position: (f32, f32), target: Option<T>, now: Instant) {
+        if let Some(origin) = self.paused_at {
+            let (dx, dy) = (position.0 - origin.0, position.1 - origin.1);
+            if dx.hypot(dy) <= self.config.tolerance {
+                return;
+            }
+            self.paused_at = None;
+        }
         let Some(target) = target else {
             self.rest = None;
             return;
@@ -84,9 +98,18 @@ impl<T: Clone + PartialEq> Dwell<T> {
         });
     }
 
+    /// What is under a still pointer just changed by itself (a menu opened
+    /// or closed): click nothing until the pointer moves away, so a rest
+    /// can't click something the user never pointed at.
+    pub fn pause_at(&mut self, position: (f32, f32)) {
+        self.rest = None;
+        self.paused_at = Some(position);
+    }
+
     /// The pointer left every target.
     pub fn pointer_left(&mut self) {
         self.rest = None;
+        self.paused_at = None;
     }
 
     /// Returns the target to click once the pointer has rested long enough.
@@ -148,6 +171,21 @@ mod tests {
         // Moving away and back re-arms it.
         d.pointer_moved((30., 10.), Some("a"), t0 + 5100 * MS);
         assert_eq!(d.tick(t0 + 6100 * MS), Some("a"));
+    }
+
+    #[test]
+    fn a_pause_holds_until_the_pointer_moves_away() {
+        let t0 = Instant::now();
+        let mut d = dwell();
+        d.pointer_moved((10., 10.), Some("a"), t0);
+        d.pause_at((10., 10.));
+        assert!(!d.is_pending());
+        // Something new appears under the still pointer.
+        d.pointer_moved((12., 10.), Some("b"), t0 + 100 * MS);
+        assert_eq!(d.tick(t0 + 5000 * MS), None);
+        // Moving away resumes dwelling.
+        d.pointer_moved((30., 10.), Some("b"), t0 + 5100 * MS);
+        assert_eq!(d.tick(t0 + 6100 * MS), Some("b"));
     }
 
     #[test]
