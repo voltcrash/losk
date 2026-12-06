@@ -3,6 +3,7 @@
 
 mod app;
 mod assets;
+mod hot_corner;
 mod keyboard;
 mod theme;
 
@@ -19,6 +20,7 @@ fn main() {
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
             Losk::init(injector(), true, cx);
+            hot_corner::open(cx);
         });
 }
 

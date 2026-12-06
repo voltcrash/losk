@@ -37,6 +37,15 @@ impl Losk {
         }
     }
 
+    pub fn toggle(cx: &mut App) {
+        match cx.global::<Losk>().panel {
+            Panel::Hidden => Self::show(cx),
+            Panel::Shown(_) => Self::hide(cx),
+            // Ignore toggles until the window exists.
+            Panel::Opening => {}
+        }
+    }
+
     pub fn show(cx: &mut App) {
         let this = cx.global_mut::<Losk>();
         if !matches!(this.panel, Panel::Hidden) {
