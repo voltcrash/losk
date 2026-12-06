@@ -419,6 +419,10 @@ impl KeyboardView {
     fn change_setting(&mut self, setting: Setting, cx: &mut Context<Self>) {
         setting.apply(&mut self.settings);
         self.dwell.set_config(self.settings.dwell_config());
+        if self.dwell_enabled() {
+            // A shorter delay must not fire the rest already on this button.
+            self.mark_dwell_clicked(Target::Setting(setting));
+        }
         // `set_config` restarts the inactivity timer itself, so reschedule
         // and redraw here rather than through `activity`.
         let now = Instant::now();
