@@ -54,8 +54,8 @@ enum Align {
 }
 
 impl KeyboardView {
-    pub fn new(injector: Box<dyn Injector>, cx: &mut Context<Self>) -> Self {
-        let mut this = Self {
+    pub fn new(injector: Box<dyn Injector>) -> Self {
+        Self {
             layout: Layout::mac_us(),
             state: KeyboardState::new(),
             injector,
@@ -66,9 +66,7 @@ impl KeyboardView {
             pointer: Point::default(),
             fade: Fade::new(FadeConfig::default(), Instant::now()),
             fade_task: None,
-        };
-        this.schedule_fade(cx);
-        this
+        }
     }
 
     /// The user did something on the panel: bring it back to full opacity
@@ -254,9 +252,11 @@ impl KeyboardView {
         }
     }
 
-    /// Called when the panel hides: lets go of every held key and forgets
-    /// the pointer, so a stale dwell can't fire when the panel comes back.
+    /// Called when the panel hides: lets go of every held key, forgets the
+    /// pointer so a stale dwell can't fire when the panel comes back, and
+    /// stops the fade timer (`activity` restarts it on the next show).
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
+        self.fade_task = None;
         self.hovered = None;
         self.dwell.pointer_left();
         let out = self.state.release_all();

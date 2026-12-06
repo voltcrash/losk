@@ -27,7 +27,7 @@ impl Global for Losk {}
 
 impl Losk {
     pub fn init(injector: Box<dyn Injector>, show: bool, cx: &mut App) {
-        let keyboard = cx.new(|cx| KeyboardView::new(injector, cx));
+        let keyboard = cx.new(|_| KeyboardView::new(injector));
         cx.set_global(Losk {
             keyboard,
             panel: Panel::Hidden,
@@ -68,6 +68,9 @@ impl Losk {
                     Err(err) => {
                         log::error!("could not open the keyboard window: {err:#}");
                         this.panel = Panel::Hidden;
+                        // Undo `activity` above: nothing is on screen to fade.
+                        let keyboard = this.keyboard.clone();
+                        keyboard.update(cx, |keyboard, cx| keyboard.release_all(cx));
                     }
                 }
             });
