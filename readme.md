@@ -43,6 +43,10 @@ keyboard. The red button in its top-left corner hides it too.
 
 On Linux, control is Ctrl, option is Alt and command is Super.
 
+The power key (top right) opens a menu to lock the screen, sleep, restart
+or shut down through systemd-logind. Set `LOSK_POWER_DRY_RUN=1` to only log
+the command instead.
+
 ## Typing suggestions
 
 While you type a word, up to three completions appear in the toolbar.
