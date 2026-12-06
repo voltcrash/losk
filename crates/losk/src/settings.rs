@@ -64,7 +64,7 @@ impl Default for FadeSettings {
 impl Settings {
     pub fn dwell_config(&self) -> DwellConfig {
         DwellConfig {
-            delay: Duration::from_millis(self.dwell.delay_ms.max(100)),
+            delay: Duration::from_millis(self.dwell.delay_ms.clamp(100, 10_000)),
             ..DwellConfig::default()
         }
     }
@@ -72,7 +72,7 @@ impl Settings {
     pub fn fade_config(&self) -> FadeConfig {
         FadeConfig {
             enabled: self.fade.enabled,
-            delay: Duration::from_secs(self.fade.delay_secs.max(1)),
+            delay: Duration::from_secs(self.fade.delay_secs.clamp(1, 3_600)),
             opacity: f32::from(self.fade.opacity_percent.clamp(5, 100)) / 100.,
             ..FadeConfig::default()
         }
@@ -183,5 +183,19 @@ mod tests {
         };
         assert_eq!(settings.dwell_config().delay, Duration::from_millis(100));
         assert!(settings.fade_config().opacity > 0.);
+
+        // Huge hand-edited values would overflow `Instant` arithmetic.
+        let settings = Settings {
+            dwell: DwellSettings { delay_ms: u64::MAX },
+            fade: FadeSettings {
+                delay_secs: u64::MAX,
+                opacity_percent: 255,
+                ..FadeSettings::default()
+            },
+            ..Settings::default()
+        };
+        assert_eq!(settings.dwell_config().delay, Duration::from_secs(10));
+        assert_eq!(settings.fade_config().delay, Duration::from_secs(3_600));
+        assert_eq!(settings.fade_config().opacity, 1.);
     }
 }
