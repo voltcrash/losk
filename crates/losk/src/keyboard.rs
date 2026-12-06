@@ -78,7 +78,7 @@ impl KeyboardView {
             }));
             // The pointer is on the Dwell button that was just clicked; don't
             // let resting there click it straight back off.
-            self.mark_dwell_clicked();
+            self.mark_dwell_clicked(Target::DwellToggle);
         }
         cx.notify();
     }
@@ -90,12 +90,14 @@ impl KeyboardView {
             .pointer_moved(position, self.hovered, Instant::now());
     }
 
-    /// Treats whatever is under the pointer as just clicked, so a dwell
-    /// doesn't click it a second time.
-    fn mark_dwell_clicked(&mut self) {
+    /// Treats `target` as just clicked, so a dwell doesn't click it a second
+    /// time. The target is passed in rather than read from `hovered`: gpui
+    /// reports hover lost while the button is held if the pointer jitters,
+    /// and hover back on the next frame.
+    fn mark_dwell_clicked(&mut self, target: Target) {
         let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
         self.dwell
-            .mark_clicked(position, self.hovered, Instant::now());
+            .mark_clicked(position, Some(target), Instant::now());
     }
 
     fn set_hovered(&mut self, target: Target, hovered: bool, cx: &mut Context<Self>) {
@@ -172,7 +174,7 @@ impl KeyboardView {
             let out = self.state.press(&key);
             self.emit(out);
             if self.dwell_enabled() {
-                self.mark_dwell_clicked();
+                self.mark_dwell_clicked(Target::Key(id));
             }
             cx.notify();
         }
