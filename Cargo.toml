@@ -12,3 +12,13 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+losk-core = { path = "crates/losk-core" }
+# gpui from Zed's main branch: the crates.io release (0.2.2) has no
+# wlr-layer-shell support, which losk needs for a non-focusable overlay.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "344bcda06a42124147911e689684d48a8853ef6b" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "344bcda06a42124147911e689684d48a8853ef6b", features = ["wayland"] }
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"

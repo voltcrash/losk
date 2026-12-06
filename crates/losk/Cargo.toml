@@ -1,0 +1,17 @@
+[package]
+name = "losk"
+description = "Linux on-screen keyboard modelled on the macOS Accessibility Keyboard"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+losk-core.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
