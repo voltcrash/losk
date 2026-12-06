@@ -3,6 +3,9 @@
 
 use std::time::{Duration, Instant};
 
+/// How often the opacity is updated while the panel is fading.
+const FRAME: Duration = Duration::from_millis(16);
+
 /// Settings for fading.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct FadeConfig {
@@ -72,15 +75,21 @@ impl Fade {
 
     /// How long until the opacity next changes, or `None` if it is settled.
     pub fn next_change(&self, now: Instant) -> Option<Duration> {
-        if !self.config.enabled {
+        // Fading to full opacity never changes anything.
+        if !self.config.enabled || self.config.opacity >= 1. {
             return None;
         }
         let idle = now.saturating_duration_since(self.last_activity);
         if idle < self.config.delay {
             return Some(self.config.delay - idle);
         }
-        let fading = idle - self.config.delay;
-        (fading < self.config.transition).then(|| Duration::from_millis(16))
+        let left = self
+            .config
+            .transition
+            .checked_sub(idle - self.config.delay)
+            .filter(|left| !left.is_zero())?;
+        // About one frame at a time, landing exactly on the end.
+        Some(left.min(FRAME))
     }
 
     /// Time spent fading so far, if the fade has started.
@@ -138,6 +147,64 @@ mod tests {
         f.activity(t0 + 5000 * MS);
         assert_eq!(f.opacity(t0 + 5000 * MS), 1.);
         assert_eq!(f.next_change(t0 + 5000 * MS), Some(1000 * MS));
+    }
+
+    #[test]
+    fn last_frame_lands_on_the_end() {
+        let t0 = Instant::now();
+        let f = fade(t0);
+        assert_eq!(f.next_change(t0 + 1000 * MS), Some(16 * MS));
+        assert_eq!(f.next_change(t0 + 1090 * MS), Some(10 * MS));
+    }
+
+    #[test]
+    fn instant_transition_settles_at_the_delay() {
+        let t0 = Instant::now();
+        let mut f = fade(t0);
+        f.set_config(
+            FadeConfig {
+                transition: Duration::ZERO,
+                ..f.config()
+            },
+            t0,
+        );
+        assert_eq!(f.next_change(t0 + 999 * MS), Some(MS));
+        assert!((f.opacity(t0 + 1000 * MS) - 0.2).abs() < 1e-4);
+        assert_eq!(f.next_change(t0 + 1000 * MS), None);
+    }
+
+    #[test]
+    fn activity_mid_fade_starts_over() {
+        let t0 = Instant::now();
+        let mut f = fade(t0);
+        assert!(f.opacity(t0 + 1050 * MS) < 1.);
+        f.activity(t0 + 1050 * MS);
+        assert_eq!(f.opacity(t0 + 1050 * MS), 1.);
+        assert_eq!(f.next_change(t0 + 1050 * MS), Some(1000 * MS));
+    }
+
+    #[test]
+    fn opacity_is_clamped() {
+        let t0 = Instant::now();
+        let mut f = fade(t0);
+        f.set_config(
+            FadeConfig {
+                opacity: -1.,
+                ..f.config()
+            },
+            t0,
+        );
+        assert_eq!(f.opacity(t0 + 5000 * MS), 0.);
+        f.set_config(
+            FadeConfig {
+                opacity: 2.,
+                ..f.config()
+            },
+            t0,
+        );
+        assert_eq!(f.opacity(t0 + 5000 * MS), 1.);
+        // Nothing to animate when the target is fully opaque.
+        assert_eq!(f.next_change(t0), None);
     }
 
     #[test]
