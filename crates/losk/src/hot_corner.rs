@@ -15,20 +15,32 @@ use crate::app::Losk;
 /// so a couple of pixels are enough to catch it without covering anything.
 const SIZE: Pixels = px(2.);
 
-struct HotCorner;
+#[derive(Default)]
+struct HotCorner {
+    /// Whether the pointer is in the corner. The keyboard toggles once per
+    /// visit: the pointer has to leave and come back to toggle again.
+    inside: bool,
+}
 
 impl Render for HotCorner {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("hot-corner")
             .size_full()
-            // Trigger on entry only: the pointer has to leave and come back
-            // to toggle again.
-            .on_hover(|hovered, _, cx| {
-                if *hovered {
+            // Only real pointer motion counts as entering. gpui starts every
+            // window with the pointer at (0, 0), which is inside this tiny
+            // surface, so its first hover report is not a visit.
+            .on_mouse_move(cx.listener(|this, _, _, cx| {
+                if !this.inside {
+                    this.inside = true;
                     Losk::toggle(cx);
                 }
-            })
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, _, _| {
+                if !*hovered {
+                    this.inside = false;
+                }
+            }))
     }
 }
 
@@ -52,7 +64,7 @@ pub fn open(cx: &mut App) {
         }),
         ..Default::default()
     };
-    let window = cx.open_window(options, |_, cx| cx.new(|_| HotCorner));
+    let window = cx.open_window(options, |_, cx| cx.new(|_| HotCorner::default()));
     cx.spawn(async move |_| {
         if let Err(err) = window.await {
             log::error!("could not open the hot corner: {err:#}");
