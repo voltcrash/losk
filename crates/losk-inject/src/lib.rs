@@ -10,8 +10,8 @@
 //! events, so losk runs the keymap through xkbcommon itself and sends the
 //! resulting modifier masks alongside the keys.
 
-use std::io::Read as _;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::FileExt as _;
 use std::time::Instant;
 
 use anyhow::{Context as _, bail};
@@ -55,9 +55,11 @@ struct State {
 }
 
 /// Compiles the keymap behind `fd` into a fresh xkb state.
-fn xkb_state(fd: &OwnedFd) -> anyhow::Result<xkb::State> {
-    let mut text = Vec::new();
-    std::fs::File::from(fd.try_clone()?).read_to_end(&mut text)?;
+fn xkb_state(fd: &OwnedFd, size: u32) -> anyhow::Result<xkb::State> {
+    // Read at an explicit offset: compositors may hand every client the same
+    // open file, and moving its shared offset would break the next reader.
+    let mut text = vec![0; size as usize];
+    std::fs::File::from(fd.try_clone()?).read_exact_at(&mut text, 0)?;
     // The keymap is a NUL-terminated C string.
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     text.truncate(end);
@@ -128,7 +130,7 @@ impl VirtualKeyboard {
         };
         self.keyboard
             .keymap(wl_keyboard::KeymapFormat::XkbV1.into(), fd.as_fd(), *size);
-        self.state.xkb = match xkb_state(fd) {
+        self.state.xkb = match xkb_state(fd, *size) {
             Ok(state) => Some(state),
             Err(err) => {
                 log::warn!("modifiers will not be sent: {err:#}");
