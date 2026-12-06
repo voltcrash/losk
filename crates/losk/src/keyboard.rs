@@ -720,9 +720,16 @@ impl KeyboardView {
     /// question before restarting or shutting down.
     fn render_power_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |target: Target, label: &'static str, this: &Self, cx: &mut Context<Self>| {
+            // Separate ids per view: gpui keeps hover state per id, and a
+            // confirm button reusing the menu button's id under a still
+            // pointer would never report hover, so dwell could not reach it.
+            let view = match this.power {
+                PowerMenu::Confirm(_) => "confirm",
+                _ => "menu",
+            };
             let id = match target {
-                Target::Power(action) => action.label(),
-                _ => "cancel",
+                Target::Power(action) => format!("power-{view}-{}", action.label()),
+                _ => format!("power-{view}-cancel"),
             };
             let (bg, hover) = match (target, this.power) {
                 // The button that actually ends the session stands out.
