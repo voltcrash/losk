@@ -134,6 +134,7 @@ impl KeyboardView {
     fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
         self.activity(cx);
         self.dwell_enabled = !self.dwell_enabled;
+        log::debug!("dwell {}", if self.dwell_enabled { "on" } else { "off" });
         if self.dwell_enabled {
             // The pointer is on the Dwell button that was just clicked; don't
             // let resting there click it straight back off.
@@ -270,6 +271,7 @@ impl KeyboardView {
 
     /// A full click on a target, as made by dwelling on it.
     fn click(&mut self, target: Target, cx: &mut Context<Self>) {
+        log::debug!("click {target:?}");
         match target {
             Target::Key(id) => {
                 self.press(id, cx);
