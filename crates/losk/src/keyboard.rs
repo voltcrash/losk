@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, Size, Styled, Window, div, prelude::*, px, relative, size, svg,
+    Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
 };
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
-    Cell, Dwell, DwellConfig, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output,
+    Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyFace, KeyboardState, Layout,
+    ModState, Output,
 };
 
 use losk_inject::Injector;
@@ -28,6 +29,9 @@ pub struct KeyboardView {
     /// The target under the pointer and the last pointer position.
     hovered: Option<Target>,
     pointer: Point<Pixels>,
+    fade: Fade,
+    /// Wakes the view when the fade opacity next changes.
+    fade_task: Option<Task<()>>,
 }
 
 /// Something on the panel that can be clicked by dwelling on it.
@@ -50,8 +54,8 @@ enum Align {
 }
 
 impl KeyboardView {
-    pub fn new(injector: Box<dyn Injector>) -> Self {
-        Self {
+    pub fn new(injector: Box<dyn Injector>, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
             layout: Layout::mac_us(),
             state: KeyboardState::new(),
             injector,
@@ -60,7 +64,38 @@ impl KeyboardView {
             dwell_ticking: false,
             hovered: None,
             pointer: Point::default(),
+            fade: Fade::new(FadeConfig::default(), Instant::now()),
+            fade_task: None,
+        };
+        this.schedule_fade(cx);
+        this
+    }
+
+    /// The user did something on the panel: bring it back to full opacity
+    /// and restart the inactivity timer.
+    pub fn activity(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let faded = self.fade.opacity(now) < 1.;
+        self.fade.activity(now);
+        if faded {
+            cx.notify();
         }
+        self.schedule_fade(cx);
+    }
+
+    fn schedule_fade(&mut self, cx: &mut Context<Self>) {
+        let Some(wait) = self.fade.next_change(Instant::now()) else {
+            self.fade_task = None;
+            return;
+        };
+        self.fade_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                cx.notify();
+                this.schedule_fade(cx);
+            })
+            .ok();
+        }));
     }
 
     fn dwell_enabled(&self) -> bool {
@@ -137,6 +172,7 @@ impl KeyboardView {
     }
 
     fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.activity(cx);
         self.pointer = event.position;
         if self.dwell_enabled() {
             self.restart_dwell(cx);
@@ -197,6 +233,7 @@ impl KeyboardView {
     }
 
     fn press(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.activity(cx);
         if let Some(key) = self.find(id) {
             let out = self.state.press(&key);
             self.emit(out);
@@ -527,6 +564,7 @@ impl Render for KeyboardView {
             .border_1()
             .border_color(theme::panel_border())
             .rounded(theme::PANEL_RADIUS)
+            .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_toolbar(cx))
             .children(rows)
