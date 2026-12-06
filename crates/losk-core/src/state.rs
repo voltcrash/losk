@@ -242,7 +242,8 @@ impl KeyboardState {
             }
             KeyAction::Modifier(m, _) => match m {
                 Modifier::Fn => KeyFace::one("fn"),
-                _ => KeyFace::two(m.symbol(), m.name()),
+                // The symbol is the small line above the name.
+                _ => KeyFace::two(m.name(), m.symbol()),
             },
             KeyAction::CapsLock => KeyFace::one("caps lock"),
             KeyAction::Function { n, control } => {
