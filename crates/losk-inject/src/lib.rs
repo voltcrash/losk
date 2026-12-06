@@ -139,6 +139,13 @@ impl VirtualKeyboard {
         let Some(text) = &self.state.keymap else {
             return Ok(());
         };
+        // Once the virtual keyboard is the seat's active keyboard, wlroots
+        // sends its keymap back to every client, this one included.
+        // Uploading it again would bounce it back once more, and resets the
+        // compositor's modifier state each time.
+        if self.uploaded.as_ref() == Some(text) {
+            return Ok(());
+        }
         // Send a file of our own: the protocol hands the fd to the compositor,
         // and the seat's fd may be shared with or sealed by other clients.
         let mut file = tempfile::tempfile().context("could not create a keymap file")?;
