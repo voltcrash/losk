@@ -10,6 +10,7 @@
 //! events, so losk runs the keymap through xkbcommon itself and sends the
 //! resulting modifier masks alongside the keys.
 
+use std::io::Write as _;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::time::Instant;
@@ -47,15 +48,15 @@ impl Injector for LogInjector {
 struct State {
     seat: Option<wl_seat::WlSeat>,
     manager: Option<ZwpVirtualKeyboardManagerV1>,
-    /// The latest xkb keymap from the seat keyboard, with its size.
-    keymap: Option<(OwnedFd, u32)>,
+    /// The text of the latest xkb keymap from the seat keyboard.
+    keymap: Option<Vec<u8>>,
     keymap_changed: bool,
     /// Modifier state of the virtual keyboard, tracked with the keymap.
     xkb: Option<xkb::State>,
 }
 
-/// Compiles the keymap behind `fd` into a fresh xkb state.
-fn xkb_state(fd: &OwnedFd, size: u32) -> anyhow::Result<xkb::State> {
+/// Reads the keymap text behind a `wl_keyboard.keymap` fd.
+fn read_keymap(fd: &OwnedFd, size: u32) -> std::io::Result<Vec<u8>> {
     // Read at an explicit offset: compositors may hand every client the same
     // open file, and moving its shared offset would break the next reader.
     let mut text = vec![0; size as usize];
@@ -63,10 +64,15 @@ fn xkb_state(fd: &OwnedFd, size: u32) -> anyhow::Result<xkb::State> {
     // The keymap is a NUL-terminated C string.
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     text.truncate(end);
+    Ok(text)
+}
+
+/// Compiles keymap text into a fresh xkb state.
+fn xkb_state(text: &[u8]) -> anyhow::Result<xkb::State> {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let keymap = xkb::Keymap::new_from_string(
         &context,
-        String::from_utf8(text)?,
+        String::from_utf8(text.to_vec())?,
         xkb::KEYMAP_FORMAT_TEXT_V1,
         xkb::KEYMAP_COMPILE_NO_FLAGS,
     )
@@ -81,6 +87,8 @@ pub struct VirtualKeyboard {
     state: State,
     keyboard: ZwpVirtualKeyboardV1,
     _seat_keyboard: wl_keyboard::WlKeyboard,
+    /// The keymap the virtual keyboard has now.
+    uploaded: Option<Vec<u8>>,
     epoch: Instant,
 }
 
@@ -114,31 +122,40 @@ impl VirtualKeyboard {
             state,
             keyboard,
             _seat_keyboard: seat_keyboard,
+            uploaded: None,
             epoch: Instant::now(),
         };
-        if !this.upload_keymap() {
+        if this.state.keymap.is_none() {
             bail!("the compositor did not send a keymap for the seat keyboard");
         }
+        this.upload_keymap()?;
         Ok(this)
     }
 
-    /// Hands the latest seat keymap to the virtual keyboard. Returns false if
-    /// there is none.
-    fn upload_keymap(&mut self) -> bool {
-        let Some((fd, size)) = &self.state.keymap else {
-            return false;
+    /// Hands the latest seat keymap to the virtual keyboard, unless it
+    /// already has it.
+    fn upload_keymap(&mut self) -> anyhow::Result<()> {
+        self.state.keymap_changed = false;
+        let Some(text) = &self.state.keymap else {
+            return Ok(());
         };
+        // Send a file of our own: the protocol hands the fd to the compositor,
+        // and the seat's fd may be shared with or sealed by other clients.
+        let mut file = tempfile::tempfile().context("could not create a keymap file")?;
+        file.write_all(text)?;
+        file.write_all(&[0])?;
+        let size = u32::try_from(text.len() + 1).context("keymap too large")?;
         self.keyboard
-            .keymap(wl_keyboard::KeymapFormat::XkbV1.into(), fd.as_fd(), *size);
-        self.state.xkb = match xkb_state(fd, *size) {
+            .keymap(wl_keyboard::KeymapFormat::XkbV1.into(), file.as_fd(), size);
+        self.state.xkb = match xkb_state(text) {
             Ok(state) => Some(state),
             Err(err) => {
                 log::warn!("modifiers will not be sent: {err:#}");
                 None
             }
         };
-        self.state.keymap_changed = false;
-        true
+        self.uploaded = Some(text.clone());
+        Ok(())
     }
 
     /// Reads events that arrived since the last call without blocking, so a
@@ -156,7 +173,7 @@ impl VirtualKeyboard {
         }
         self.queue.dispatch_pending(&mut self.state)?;
         if self.state.keymap_changed {
-            self.upload_keymap();
+            self.upload_keymap()?;
         }
         Ok(())
     }
@@ -249,8 +266,13 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
             size,
         } = event
         {
-            state.keymap = Some((fd, size));
-            state.keymap_changed = true;
+            match read_keymap(&fd, size) {
+                Ok(text) => {
+                    state.keymap = Some(text);
+                    state.keymap_changed = true;
+                }
+                Err(err) => log::warn!("could not read the seat keymap: {err:#}"),
+            }
         }
     }
 }
@@ -288,5 +310,25 @@ impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_keymap_text_without_moving_the_offset() {
+        use std::io::{Read as _, Seek as _};
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"xkb_keymap {};\0junk").unwrap();
+        file.rewind().unwrap();
+        let fd = OwnedFd::from(file.try_clone().unwrap());
+        let text = read_keymap(&fd, 19).unwrap();
+        assert_eq!(text, b"xkb_keymap {};");
+        // Another reader of the same open file still starts at the top.
+        let mut first = [0; 3];
+        file.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"xkb");
     }
 }

@@ -2757,6 +2757,7 @@ dependencies = [
  "anyhow",
  "log",
  "losk-core",
+ "tempfile",
  "wayland-client",
  "wayland-protocols-misc",
  "xkbcommon",
