@@ -154,7 +154,14 @@ impl KeyboardView {
             .size_full()
             .rounded(theme::KEY_RADIUS)
             .bg(bg)
-            .hover(|s| s.bg(theme::key_hover()))
+            // A held or latched key keeps its colour under the pointer.
+            .hover(move |s| {
+                s.bg(if bg == theme::key() {
+                    theme::key_hover()
+                } else {
+                    bg
+                })
+            })
             .overflow_hidden()
             .flex()
             .px(px(5.))
@@ -171,10 +178,6 @@ impl KeyboardView {
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.release(id, cx)),
             );
-        // A held or latched key keeps its colour under the pointer.
-        if bg != theme::key() {
-            face_el = face_el.hover(move |s| s.bg(bg));
-        }
         face_el = match align {
             Align::Center => face_el.items_center().justify_center(),
             Align::BottomLeft => face_el.items_end().justify_start(),
