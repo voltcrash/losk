@@ -155,6 +155,8 @@ impl KeyboardState {
         }
         down.push(KeyEvent::down(code));
         self.held.insert(key.id, up);
+        // Latched modifiers are used up by this key.
+        self.modifiers.retain(|_, (s, _)| *s == ModState::Locked);
         down.into_iter().map(Output::Key).collect()
     }
 
@@ -163,17 +165,16 @@ impl KeyboardState {
         let Some(events) = self.held.remove(key.id) else {
             return Vec::new();
         };
-        if !matches!(key.action, KeyAction::CapsLock) {
-            self.modifiers.retain(|_, (s, _)| *s == ModState::Locked);
-        }
         events.into_iter().map(Output::Key).collect()
     }
 
     /// Releases every held key, e.g. when the keyboard is hidden.
     pub fn release_all(&mut self) -> Vec<Output> {
-        let held = std::mem::take(&mut self.held);
-        self.modifiers.retain(|_, (s, _)| *s == ModState::Locked);
-        held.into_values().flatten().map(Output::Key).collect()
+        std::mem::take(&mut self.held)
+            .into_values()
+            .flatten()
+            .map(Output::Key)
+            .collect()
     }
 
     /// Off → latched → locked → off. Clicking the other side's key moves
@@ -407,6 +408,21 @@ mod tests {
         // gets released.
         s.press(layout.key("lshift").unwrap());
         assert_eq!(keys(&s.release(a)), vec![(30, false), (29, false)]);
+        // Shift was latched after `a` went down, so it is still pending.
+        assert_eq!(s.modifier(Modifier::Shift), ModState::Latched);
+        assert_eq!(s.modifier(Modifier::Control), ModState::Off);
+    }
+
+    #[test]
+    fn latched_modifier_applies_to_one_overlapping_key_only() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        tap(&mut s, &layout, "lshift");
+        assert_eq!(
+            keys(&s.press(layout.key("a").unwrap())),
+            vec![(42, true), (30, true)]
+        );
+        assert_eq!(keys(&s.press(layout.key("b").unwrap())), vec![(48, true)]);
     }
 
     #[test]
