@@ -243,6 +243,7 @@ impl KeyboardView {
             Target::DwellToggle => self.toggle_dwell(cx),
             Target::Suggestion(i) => self.accept_suggestion(i, cx),
             Target::Power(action) => {
+                self.activity(cx);
                 if let Some(action) = self.power.choose(action) {
                     run_power_action(action);
                 }
@@ -250,6 +251,7 @@ impl KeyboardView {
                 cx.notify();
             }
             Target::PowerCancel => {
+                self.activity(cx);
                 self.power.cancel();
                 self.power_menu_changed();
                 cx.notify();
@@ -727,6 +729,9 @@ impl KeyboardView {
             .bg(theme::overlay())
             // Keep clicks and hovers from reaching the keys underneath.
             .occlude()
+            // Occluding also hides the pointer from the panel's own move
+            // handler, which dwell drift and fade activity rely on.
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(
                 div()
                     .text_size(px(15.))
