@@ -8,3 +8,5 @@ pub mod keycode;
 pub use keycode::KeyCode;
 pub mod key;
 pub use key::{Key, KeyAction, Modifier, Side, SystemControl};
+pub mod layout;
+pub use layout::{Cell, Layout, Row};
