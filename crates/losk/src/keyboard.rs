@@ -374,10 +374,12 @@ impl KeyboardView {
             let effect = self.state.text_effect(&key);
             self.edit_text(effect);
             let out = self.state.press(&key);
-            self.emit(out);
+            // Mark first: a key that opens a menu pauses dwelling, and that
+            // pause must be the last word on what is under the pointer.
             if self.dwell_enabled() {
                 self.mark_dwell_clicked(Target::Key(id));
             }
+            self.emit(out);
             cx.notify();
         }
     }
