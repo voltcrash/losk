@@ -88,8 +88,10 @@ impl<T: Clone + PartialEq> Dwell<T> {
 
     /// Records that the target under the pointer was just clicked by other
     /// means (a real click, or toggling dwell itself), so resting there does
-    /// not click it again until the pointer moves away.
+    /// not click it again until the pointer moves away. This replaces any
+    /// pause: the click is the newest thing that happened under the pointer.
     pub fn mark_clicked(&mut self, position: (f32, f32), target: Option<T>, now: Instant) {
+        self.paused_at = None;
         self.rest = target.map(|target| Rest {
             target,
             origin: position,
@@ -186,6 +188,17 @@ mod tests {
         // Moving away resumes dwelling.
         d.pointer_moved((30., 10.), Some("b"), t0 + 5100 * MS);
         assert_eq!(d.tick(t0 + 6100 * MS), Some("b"));
+    }
+
+    #[test]
+    fn a_click_replaces_an_earlier_pause() {
+        let t0 = Instant::now();
+        let mut d = dwell();
+        d.pause_at((10., 10.));
+        d.mark_clicked((50., 50.), Some("x"), t0);
+        // Coming back to where the pause was dwells as usual.
+        d.pointer_moved((10., 10.), Some("b"), t0 + 100 * MS);
+        assert_eq!(d.tick(t0 + 1100 * MS), Some("b"));
     }
 
     #[test]
