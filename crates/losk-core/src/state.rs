@@ -214,6 +214,10 @@ impl KeyboardState {
     /// What pressing `key` now would do to the text being typed. Call it
     /// before [`press`](Self::press), which uses up latched modifiers.
     pub fn text_effect(&self, key: &Key) -> TextEffect {
+        // `press` ignores a key that is already down.
+        if self.is_held(key) {
+            return TextEffect::None;
+        }
         let shortcut = [Modifier::Control, Modifier::Option, Modifier::Command]
             .into_iter()
             .any(|m| self.active(m));
@@ -526,6 +530,17 @@ mod tests {
             assert_eq!(effect(&s, id), TextEffect::None, "{id}");
         }
         assert_eq!(effect(&s, "space"), TextEffect::Reset);
+    }
+
+    #[test]
+    fn a_held_key_types_nothing_more() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let a = layout.key("a").unwrap();
+        s.press(a);
+        assert_eq!(s.text_effect(a), TextEffect::None);
+        s.release(a);
+        assert_eq!(s.text_effect(a), TextEffect::Char('a'));
     }
 
     #[test]
