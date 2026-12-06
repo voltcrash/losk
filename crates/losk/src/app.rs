@@ -59,7 +59,10 @@ impl Losk {
             cx.update(|cx| {
                 let this = cx.global_mut::<Losk>();
                 match result {
-                    Ok(handle) => this.panel = Panel::Shown(handle),
+                    Ok(handle) => {
+                        log::info!("keyboard shown");
+                        this.panel = Panel::Shown(handle);
+                    }
                     Err(err) => {
                         log::error!("could not open the keyboard window: {err:#}");
                         this.panel = Panel::Hidden;
@@ -81,6 +84,7 @@ impl Losk {
         handle
             .update(cx, |_, window, _| window.remove_window())
             .ok();
+        log::info!("keyboard hidden");
     }
 }
 
