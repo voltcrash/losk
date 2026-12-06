@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
+    Point, Render, Size, Styled, Window, div, prelude::*, px, relative, size, svg,
 };
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
@@ -21,8 +21,10 @@ pub struct KeyboardView {
     state: KeyboardState,
     injector: Box<dyn Injector>,
     dwell: Dwell<Target>,
-    /// Runs while dwell clicking is on; dropping it turns dwell off.
-    dwell_task: Option<Task<()>>,
+    dwell_enabled: bool,
+    /// Whether the dwell timer is running. It runs only while a click is
+    /// pending, so an idle or hidden panel doesn't wake up.
+    dwell_ticking: bool,
     /// The target under the pointer and the last pointer position.
     hovered: Option<Target>,
     pointer: Point<Pixels>,
@@ -54,40 +56,53 @@ impl KeyboardView {
             state: KeyboardState::new(),
             injector,
             dwell: Dwell::new(DwellConfig::default()),
-            dwell_task: None,
+            dwell_enabled: false,
+            dwell_ticking: false,
             hovered: None,
             pointer: Point::default(),
         }
     }
 
     fn dwell_enabled(&self) -> bool {
-        self.dwell_task.is_some()
+        self.dwell_enabled
     }
 
     fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
-        if self.dwell_task.take().is_some() {
-            self.dwell.pointer_left();
-        } else {
-            self.dwell_task = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(DWELL_FRAME).await;
-                    if this.update(cx, |this, cx| this.dwell_tick(cx)).is_err() {
-                        break;
-                    }
-                }
-            }));
+        self.dwell_enabled = !self.dwell_enabled;
+        if self.dwell_enabled {
             // The pointer is on the Dwell button that was just clicked; don't
             // let resting there click it straight back off.
             self.mark_dwell_clicked(Target::DwellToggle);
+        } else {
+            self.dwell.pointer_left();
         }
         cx.notify();
     }
 
     /// Starts a fresh rest on whatever is under the pointer.
-    fn restart_dwell(&mut self) {
+    fn restart_dwell(&mut self, cx: &mut Context<Self>) {
         let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
         self.dwell
             .pointer_moved(position, self.hovered, Instant::now());
+        self.start_dwell_timer(cx);
+    }
+
+    /// Runs the dwell timer until no click is pending any more.
+    fn start_dwell_timer(&mut self, cx: &mut Context<Self>) {
+        if self.dwell_ticking || !self.dwell.is_pending() {
+            return;
+        }
+        self.dwell_ticking = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(DWELL_FRAME).await;
+                match this.update(cx, |this, cx| this.dwell_tick(cx)) {
+                    Ok(true) => {}
+                    Ok(false) | Err(_) => break,
+                }
+            }
+        })
+        .detach();
     }
 
     /// Treats `target` as just clicked, so a dwell doesn't click it a second
@@ -107,25 +122,28 @@ impl KeyboardView {
             self.hovered = None;
         }
         if self.dwell_enabled() {
-            self.restart_dwell();
+            self.restart_dwell(cx);
             cx.notify();
         }
     }
 
-    fn pointer_moved(&mut self, event: &MouseMoveEvent) {
+    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         self.pointer = event.position;
         if self.dwell_enabled() {
-            self.restart_dwell();
+            self.restart_dwell(cx);
         }
     }
 
-    fn dwell_tick(&mut self, cx: &mut Context<Self>) {
+    /// One frame of the dwell timer; returns whether it should keep running.
+    fn dwell_tick(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(target) = self.dwell.tick(Instant::now()) {
             self.click(target, cx);
-            cx.notify();
-        } else if self.dwell.is_pending() {
-            cx.notify();
         }
+        // Redraw the fill, or clear it once the click has fired.
+        cx.notify();
+        let pending = self.dwell_enabled && self.dwell.is_pending();
+        self.dwell_ticking = pending;
+        pending
     }
 
     /// A full click on a target, as made by dwelling on it.
@@ -500,7 +518,7 @@ impl Render for KeyboardView {
             .border_1()
             .border_color(theme::panel_border())
             .rounded(theme::PANEL_RADIUS)
-            .on_mouse_move(cx.listener(|this, event, _, _| this.pointer_moved(event)))
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_toolbar(cx))
             .children(rows)
     }
