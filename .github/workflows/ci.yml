@@ -13,7 +13,15 @@ jobs:
     name: fmt, clippy, test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # actions/checkout always initialises a SHA-1 repository, which cannot
+      # fetch commits from this SHA-256 repository.
+      - name: Check out (SHA-256)
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --format='%H %s'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
