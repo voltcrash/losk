@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use crate::KeyCode;
-use crate::key::{Key, KeyAction, Modifier, Side};
+use crate::key::{Key, KeyAction, Modifier, Side, SystemControl};
+use crate::suggest::TextEffect;
 
 /// The state of a sticky modifier.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -207,6 +208,53 @@ impl KeyboardState {
             KeyCode::DOWN => KeyCode::PAGEDOWN,
             KeyCode::BACKSPACE => KeyCode::DELETE,
             other => other,
+        }
+    }
+
+    /// What pressing `key` now would do to the text being typed. Call it
+    /// before [`press`](Self::press), which uses up latched modifiers.
+    pub fn text_effect(&self, key: &Key) -> TextEffect {
+        // `press` ignores a key that is already down.
+        if self.is_held(key) {
+            return TextEffect::None;
+        }
+        let shortcut = [Modifier::Control, Modifier::Option, Modifier::Command]
+            .into_iter()
+            .any(|m| self.active(m));
+        match key.action {
+            // These type nothing, with or without Command and friends.
+            KeyAction::Modifier(..) | KeyAction::CapsLock | KeyAction::Power => TextEffect::None,
+            _ if shortcut => TextEffect::Reset,
+            KeyAction::Char { base, shifted, .. } => {
+                let letter = base.chars().all(char::is_alphabetic);
+                let upper = if letter {
+                    self.active(Modifier::Shift) != self.caps_lock
+                } else {
+                    self.active(Modifier::Shift)
+                };
+                let text = if upper { shifted } else { base };
+                text.chars()
+                    .next()
+                    .map_or(TextEffect::None, TextEffect::Char)
+            }
+            KeyAction::Named { code, .. } => match self.fn_translate(code) {
+                KeyCode::SPACE | KeyCode::ENTER | KeyCode::TAB => TextEffect::WordBreak,
+                KeyCode::BACKSPACE => TextEffect::Backspace,
+                _ => TextEffect::Reset,
+            },
+            // F1–F12 (with fn) can do anything in the focused app, and
+            // Mission Control and Launchpad can move focus elsewhere.
+            KeyAction::Function { control, .. }
+                if self.active(Modifier::Fn)
+                    || matches!(
+                        control,
+                        SystemControl::MissionControl | SystemControl::Launchpad
+                    ) =>
+            {
+                TextEffect::Reset
+            }
+            // Brightness, media and volume keys.
+            KeyAction::Function { .. } => TextEffect::None,
         }
     }
 
@@ -442,6 +490,69 @@ mod tests {
         let a = layout.key("a").unwrap();
         assert_eq!(s.press(a).len(), 1);
         assert!(s.press(a).is_empty());
+    }
+
+    #[test]
+    fn text_effects_follow_modifiers() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        assert_eq!(effect(&s, "a"), TextEffect::Char('a'));
+        assert_eq!(effect(&s, "1"), TextEffect::Char('1'));
+        assert_eq!(effect(&s, "space"), TextEffect::WordBreak);
+        assert_eq!(effect(&s, "delete"), TextEffect::Backspace);
+        assert_eq!(effect(&s, "left"), TextEffect::Reset);
+        assert_eq!(effect(&s, "lshift"), TextEffect::None);
+        tap(&mut s, &layout, "lshift");
+        assert_eq!(effect(&s, "a"), TextEffect::Char('A'));
+        assert_eq!(effect(&s, "1"), TextEffect::Char('!'));
+        tap(&mut s, &layout, "a");
+        tap(&mut s, &layout, "capslock");
+        assert_eq!(effect(&s, "a"), TextEffect::Char('A'));
+        tap(&mut s, &layout, "fn");
+        // fn + delete is forward delete: the cursor's word is unknown.
+        assert_eq!(effect(&s, "delete"), TextEffect::Reset);
+        tap(&mut s, &layout, "left");
+        tap(&mut s, &layout, "lcommand");
+        assert_eq!(effect(&s, "a"), TextEffect::Reset);
+    }
+
+    #[test]
+    fn modifiers_never_touch_the_text() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        tap(&mut s, &layout, "lcommand");
+        // Changing modifiers while Command is latched types nothing.
+        for id in [
+            "lcommand", "lshift", "loption", "lcontrol", "fn", "capslock", "power",
+        ] {
+            assert_eq!(effect(&s, id), TextEffect::None, "{id}");
+        }
+        assert_eq!(effect(&s, "space"), TextEffect::Reset);
+    }
+
+    #[test]
+    fn a_held_key_types_nothing_more() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let a = layout.key("a").unwrap();
+        s.press(a);
+        assert_eq!(s.text_effect(a), TextEffect::None);
+        s.release(a);
+        assert_eq!(s.text_effect(a), TextEffect::Char('a'));
+    }
+
+    #[test]
+    fn function_keys_reset_only_when_they_may_act() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        // F1 is brightness, F3 Mission Control.
+        assert_eq!(effect(&s, "f1"), TextEffect::None);
+        assert_eq!(effect(&s, "f3"), TextEffect::Reset);
+        tap(&mut s, &layout, "fn");
+        assert_eq!(effect(&s, "f1"), TextEffect::Reset);
     }
 
     #[test]

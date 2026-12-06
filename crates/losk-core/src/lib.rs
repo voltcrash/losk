@@ -16,3 +16,5 @@ pub mod dwell;
 pub use dwell::{Dwell, DwellConfig};
 pub mod fade;
 pub use fade::{Fade, FadeConfig};
+pub mod suggest;
+pub use suggest::{Suggester, TextEffect};
