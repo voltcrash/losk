@@ -43,6 +43,14 @@ keyboard. The red button in its top-left corner hides it too.
 
 On Linux, control is Ctrl, option is Alt and command is Super.
 
+## Typing suggestions
+
+While you type a word, up to three completions appear in the toolbar.
+Click one to type the rest of the word and a space. Words you finish with
+losk are suggested first next time. losk only sees what is typed through it,
+so it forgets the current word when you hide the keyboard, use an arrow
+key or a shortcut.
+
 ## Fade after inactivity
 
 After ten seconds without use the keyboard fades to 35% opacity so you can
