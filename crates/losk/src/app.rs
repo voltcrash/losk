@@ -53,6 +53,8 @@ impl Losk {
         }
         this.panel = Panel::Opening;
         let keyboard = this.keyboard.clone();
+        // Appear at full opacity rather than already faded.
+        keyboard.update(cx, |keyboard, cx| keyboard.activity(cx));
         let window = cx.open_window(panel_options(), move |_, _| keyboard);
         cx.spawn(async move |cx| {
             let result = window.await;
@@ -66,6 +68,9 @@ impl Losk {
                     Err(err) => {
                         log::error!("could not open the keyboard window: {err:#}");
                         this.panel = Panel::Hidden;
+                        // Undo `activity` above: nothing is on screen to fade.
+                        let keyboard = this.keyboard.clone();
+                        keyboard.update(cx, |keyboard, cx| keyboard.release_all(cx));
                     }
                 }
             });

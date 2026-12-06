@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, Size, Styled, Window, div, prelude::*, px, relative, size, svg,
+    Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
 };
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
-    Cell, Dwell, DwellConfig, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output,
+    Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyFace, KeyboardState, Layout,
+    ModState, Output,
 };
 
 use losk_inject::Injector;
@@ -28,6 +29,9 @@ pub struct KeyboardView {
     /// The target under the pointer and the last pointer position.
     hovered: Option<Target>,
     pointer: Point<Pixels>,
+    fade: Fade,
+    /// Wakes the view when the fade opacity next changes.
+    fade_task: Option<Task<()>>,
 }
 
 /// Something on the panel that can be clicked by dwelling on it.
@@ -60,7 +64,52 @@ impl KeyboardView {
             dwell_ticking: false,
             hovered: None,
             pointer: Point::default(),
+            fade: Fade::new(FadeConfig::default(), Instant::now()),
+            fade_task: None,
         }
+    }
+
+    /// The user did something on the panel: bring it back to full opacity
+    /// and restart the inactivity timer.
+    ///
+    /// Not for config changes: `Fade::set_config` already counts as activity,
+    /// so this would see an opaque panel and neither redraw nor reschedule.
+    /// Those call `schedule_fade` and `cx.notify()` themselves.
+    pub fn activity(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let faded = self.fade.opacity(now) < 1.;
+        self.fade.activity(now);
+        if faded {
+            cx.notify();
+        }
+        // Mouse moves arrive hundreds of times a second. While a timer is
+        // already waiting out the delay, let it wake at its old deadline
+        // and wait out the rest then, rather than replacing it each time.
+        if faded || self.fade_task.is_none() {
+            self.schedule_fade(now, cx);
+        }
+    }
+
+    fn schedule_fade(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let Some(wait) = self.fade.next_change(now) else {
+            self.fade_task = None;
+            return;
+        };
+        self.fade_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                // One clock reading for both questions, so the last frame of
+                // a fade can't be judged both "not started" and "settled".
+                let now = Instant::now();
+                // The wake may only be the end of a delay that activity
+                // has since extended; redraw only when the panel is fading.
+                if this.fade.opacity(now) < 1. {
+                    cx.notify();
+                }
+                this.schedule_fade(now, cx);
+            })
+            .ok();
+        }));
     }
 
     fn dwell_enabled(&self) -> bool {
@@ -68,6 +117,7 @@ impl KeyboardView {
     }
 
     fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
+        self.activity(cx);
         self.dwell_enabled = !self.dwell_enabled;
         if self.dwell_enabled {
             // The pointer is on the Dwell button that was just clicked; don't
@@ -137,6 +187,7 @@ impl KeyboardView {
     }
 
     fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.activity(cx);
         self.pointer = event.position;
         if self.dwell_enabled() {
             self.restart_dwell(cx);
@@ -197,6 +248,7 @@ impl KeyboardView {
     }
 
     fn press(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.activity(cx);
         if let Some(key) = self.find(id) {
             let out = self.state.press(&key);
             self.emit(out);
@@ -211,15 +263,18 @@ impl KeyboardView {
         if let Some(key) = self.find(id) {
             let out = self.state.release(&key);
             if !out.is_empty() {
+                self.activity(cx);
                 self.emit(out);
                 cx.notify();
             }
         }
     }
 
-    /// Called when the panel hides: lets go of every held key and forgets
-    /// the pointer, so a stale dwell can't fire when the panel comes back.
+    /// Called when the panel hides: lets go of every held key, forgets the
+    /// pointer so a stale dwell can't fire when the panel comes back, and
+    /// stops the fade timer (`activity` restarts it on the next show).
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
+        self.fade_task = None;
         self.hovered = None;
         self.dwell.pointer_left();
         let out = self.state.release_all();
@@ -527,6 +582,7 @@ impl Render for KeyboardView {
             .border_1()
             .border_color(theme::panel_border())
             .rounded(theme::PANEL_RADIUS)
+            .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_toolbar(cx))
             .children(rows)

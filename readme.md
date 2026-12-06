@@ -42,6 +42,11 @@ keyboard. The red button in its top-left corner hides it too.
 
 On Linux, control is Ctrl, option is Alt and command is Super.
 
+## Fade after inactivity
+
+After ten seconds without use the keyboard fades to 35% opacity so you can
+see what is behind it. Move the pointer over it to bring it back.
+
 ## Dwell
 
 Turn on **Dwell** in the toolbar to click without pressing a button: rest
