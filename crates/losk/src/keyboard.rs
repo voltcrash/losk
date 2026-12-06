@@ -1,5 +1,6 @@
 //! The keyboard panel view.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -9,13 +10,14 @@ use gpui::{
 use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
-    Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyEvent, KeyFace, KeyboardState,
-    Layout, ModState, Output, PowerAction, PowerMenu, Suggester, TextEffect,
+    Cell, Dwell, Fade, Key, KeyAction, KeyEvent, KeyFace, KeyboardState, Layout, ModState, Output,
+    PowerAction, PowerMenu, Suggester, TextEffect,
 };
 
 use losk_inject::Injector;
 
 use crate::app::Losk;
+use crate::settings::Settings;
 use crate::{assets, theme};
 
 pub struct KeyboardView {
@@ -38,6 +40,11 @@ pub struct KeyboardView {
     suggestions: Vec<String>,
     /// The power key's menu, drawn over the keys while open.
     power: PowerMenu,
+    /// Whether the Options menu covers the keys. At most one menu is open.
+    options_open: bool,
+    settings: Settings,
+    /// Where settings are saved, if there is a config directory.
+    settings_path: Option<PathBuf>,
 }
 
 /// How many typing suggestions the toolbar shows.
@@ -52,6 +59,92 @@ enum Target {
     Suggestion(usize),
     Power(PowerAction),
     PowerCancel,
+    OptionsToggle,
+    OptionsDone,
+    Setting(Setting),
+}
+
+/// One choice in the Options menu.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Setting {
+    Suggestions(bool),
+    /// Fade after this many idle seconds, or never.
+    FadeAfter(Option<u64>),
+    /// Faded opacity in percent.
+    FadeOpacity(u8),
+    DwellDelayMs(u64),
+}
+
+impl Setting {
+    /// The Options menu: a label and the choices for each row.
+    const ROWS: [(&'static str, &'static [Setting]); 4] = [
+        (
+            "Typing suggestions",
+            &[Setting::Suggestions(true), Setting::Suggestions(false)],
+        ),
+        (
+            "Fade after inactivity",
+            &[
+                Setting::FadeAfter(None),
+                Setting::FadeAfter(Some(5)),
+                Setting::FadeAfter(Some(10)),
+                Setting::FadeAfter(Some(30)),
+            ],
+        ),
+        (
+            "Faded opacity",
+            &[
+                Setting::FadeOpacity(20),
+                Setting::FadeOpacity(35),
+                Setting::FadeOpacity(50),
+            ],
+        ),
+        (
+            "Dwell time",
+            &[
+                Setting::DwellDelayMs(500),
+                Setting::DwellDelayMs(1000),
+                Setting::DwellDelayMs(1500),
+                Setting::DwellDelayMs(2000),
+            ],
+        ),
+    ];
+
+    fn label(self) -> String {
+        match self {
+            Setting::Suggestions(true) => "On".into(),
+            Setting::Suggestions(false) => "Off".into(),
+            Setting::FadeAfter(None) => "Never".into(),
+            Setting::FadeAfter(Some(secs)) => format!("{secs} s"),
+            Setting::FadeOpacity(percent) => format!("{percent}%"),
+            Setting::DwellDelayMs(ms) => format!("{} s", ms as f32 / 1000.),
+        }
+    }
+
+    fn is_selected(self, settings: &Settings) -> bool {
+        match self {
+            Setting::Suggestions(on) => settings.suggestions == on,
+            Setting::FadeAfter(None) => !settings.fade.enabled,
+            Setting::FadeAfter(Some(secs)) => {
+                settings.fade.enabled && settings.fade.delay_secs == secs
+            }
+            Setting::FadeOpacity(percent) => settings.fade.opacity_percent == percent,
+            Setting::DwellDelayMs(ms) => settings.dwell.delay_ms == ms,
+        }
+    }
+
+    fn apply(self, settings: &mut Settings) {
+        match self {
+            Setting::Suggestions(on) => settings.suggestions = on,
+            Setting::FadeAfter(None) => settings.fade.enabled = false,
+            Setting::FadeAfter(Some(secs)) => {
+                settings.fade.enabled = true;
+                settings.fade.delay_secs = secs;
+            }
+            Setting::FadeOpacity(percent) => settings.fade.opacity_percent = percent,
+            Setting::DwellDelayMs(ms) => settings.dwell.delay_ms = ms,
+        }
+    }
 }
 
 /// How often a pending dwell click is checked and its progress redrawn.
@@ -66,21 +159,28 @@ enum Align {
 }
 
 impl KeyboardView {
-    pub fn new(injector: Box<dyn Injector>) -> Self {
+    pub fn new(
+        injector: Box<dyn Injector>,
+        settings: Settings,
+        settings_path: Option<PathBuf>,
+    ) -> Self {
         Self {
             layout: Layout::mac_us(),
             state: KeyboardState::new(),
             injector,
-            dwell: Dwell::new(DwellConfig::default()),
+            dwell: Dwell::new(settings.dwell_config()),
             dwell_enabled: false,
             dwell_ticking: false,
             hovered: None,
             pointer: Point::default(),
-            fade: Fade::new(FadeConfig::default(), Instant::now()),
+            fade: Fade::new(settings.fade_config(), Instant::now()),
             fade_task: None,
             suggester: Suggester::new(),
             suggestions: Vec::new(),
             power: PowerMenu::Closed,
+            options_open: false,
+            settings,
+            settings_path,
         }
     }
 
@@ -207,13 +307,21 @@ impl KeyboardView {
             .detach();
     }
 
-    /// The power menu opened, closed or changed its buttons, so something
-    /// new is under the pointer. Its buttons vanish without reporting hover
-    /// lost, so forget them; and don't dwell-click whatever appeared under
-    /// the still pointer (a key under Cancel, Shut Down's confirm button)
-    /// until the pointer moves.
-    fn power_menu_changed(&mut self) {
-        self.hovered = None;
+    /// A menu opened, closed or changed its buttons, so something new is
+    /// under the pointer. Its buttons vanish without reporting hover lost,
+    /// so forget them; and don't dwell-click whatever appeared under the
+    /// still pointer (a key under Cancel or Done, Shut Down's confirm
+    /// button) until the pointer moves.
+    fn menu_changed(&mut self) {
+        // Toolbar buttons stay put, and gpui won't report hover on them
+        // again until the pointer leaves, so keep that hover. Anything else
+        // was just covered or uncovered.
+        if !matches!(
+            self.hovered,
+            Some(Target::Close | Target::DwellToggle | Target::OptionsToggle)
+        ) {
+            self.hovered = None;
+        }
         self.dwell
             .pause_at((f32::from(self.pointer.x), f32::from(self.pointer.y)));
     }
@@ -285,21 +393,65 @@ impl KeyboardView {
                 if let Some(action) = self.power.choose(action) {
                     self.run_power_action(action, cx);
                 }
-                self.power_menu_changed();
+                self.menu_changed();
                 cx.notify();
             }
             Target::PowerCancel => {
                 self.activity(cx);
                 self.power.cancel();
-                self.power_menu_changed();
+                self.menu_changed();
                 cx.notify();
             }
+            Target::OptionsToggle => {
+                self.activity(cx);
+                self.options_open = !self.options_open;
+                self.power.cancel();
+                self.menu_changed();
+                cx.notify();
+            }
+            Target::OptionsDone => {
+                self.activity(cx);
+                self.options_open = false;
+                self.menu_changed();
+                cx.notify();
+            }
+            Target::Setting(setting) => self.change_setting(setting, cx),
         }
+    }
+
+    fn any_menu_open(&self) -> bool {
+        self.options_open || self.power.is_open()
+    }
+
+    /// Applies an Options choice right away and saves it.
+    fn change_setting(&mut self, setting: Setting, cx: &mut Context<Self>) {
+        setting.apply(&mut self.settings);
+        self.dwell.set_config(self.settings.dwell_config());
+        if self.dwell_enabled() {
+            // A shorter delay must not fire the rest already on this button.
+            self.mark_dwell_clicked(Target::Setting(setting));
+        }
+        // `set_config` restarts the inactivity timer itself, so reschedule
+        // and redraw here rather than through `activity`.
+        let now = Instant::now();
+        self.fade.set_config(self.settings.fade_config(), now);
+        self.schedule_fade(now, cx);
+        self.edit_text(TextEffect::None);
+        if let Some(path) = &self.settings_path
+            && let Err(err) = self.settings.save(path)
+        {
+            log::error!("could not save {}: {err:#}", path.display());
+        }
+        cx.notify();
     }
 
     fn edit_text(&mut self, effect: TextEffect) {
         self.suggester.apply(effect);
-        self.suggestions = self.suggester.suggestions(SUGGESTIONS);
+        self.suggestions = if self.settings.suggestions {
+            self.suggester.suggestions(SUGGESTIONS)
+        } else {
+            Vec::new()
+        };
     }
 
     /// Types the rest of the `i`th suggestion and a space.
@@ -402,6 +554,7 @@ impl KeyboardView {
         self.fade_task = None;
         // The panel comes back on the keys, not on a forgotten menu.
         self.power.cancel();
+        self.options_open = false;
         self.hovered = None;
         self.dwell.pointer_left();
         // The user is going elsewhere; the cursor may not stay put.
@@ -423,7 +576,8 @@ impl KeyboardView {
                 }
                 Output::Power => {
                     self.power.toggle();
-                    self.power_menu_changed();
+                    self.options_open = false;
+                    self.menu_changed();
                 }
             }
         }
@@ -617,44 +771,20 @@ impl KeyboardView {
             }))
             .children(self.dwell_progress(Target::Close).map(dwell_fill));
 
-        let dwell_on = self.dwell_enabled();
-        let dwell = div()
-            .id("dwell")
-            .flex_shrink_0()
-            .relative()
-            .h(px(20.))
-            .px(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded(px(5.))
-            .overflow_hidden()
-            .bg(if dwell_on {
-                theme::key_locked()
-            } else {
-                theme::key()
-            })
-            .hover(move |s| {
-                s.bg(if dwell_on {
-                    theme::key_locked()
-                } else {
-                    theme::key_hover()
-                })
-            })
-            .text_size(px(10.5))
-            .text_color(theme::text())
-            .child(
-                svg()
-                    .path(assets::DWELL_ICON)
-                    .size(px(12.))
-                    .text_color(theme::text()),
-            )
-            .child("Dwell")
-            .on_click(cx.listener(|this, _, _, cx| this.click(Target::DwellToggle, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_hovered(Target::DwellToggle, *hovered, window.mouse_position(), cx)
-            }))
-            .children(self.dwell_progress(Target::DwellToggle).map(dwell_fill));
+        let dwell = self.toolbar_button(
+            Target::DwellToggle,
+            assets::DWELL_ICON,
+            "Dwell",
+            self.dwell_enabled(),
+            cx,
+        );
+        let options = self.toolbar_button(
+            Target::OptionsToggle,
+            assets::OPTIONS_ICON,
+            "Options",
+            self.options_open,
+            cx,
+        );
 
         div()
             .h(theme::TOOLBAR_HEIGHT)
@@ -665,16 +795,23 @@ impl KeyboardView {
             .px(theme::GAP / 2.)
             .child(close)
             .child(self.render_suggestions(cx))
-            .child(dwell)
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap(px(6.))
+                    .child(options)
+                    .child(dwell),
+            )
     }
 }
 
 impl KeyboardView {
-    /// Completions for the word being typed, between the close and Dwell
+    /// Completions for the word being typed, between the close and Options
     /// buttons.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        // Typing stays out of reach while the power menu covers the keys.
-        let shown = if self.power.is_open() {
+        // Typing stays out of reach while a menu covers the keys.
+        let shown = if self.any_menu_open() {
             &[][..]
         } else {
             &self.suggestions[..]
@@ -704,7 +841,7 @@ impl KeyboardView {
                 .children(self.dwell_progress(target).map(dwell_fill))
         });
         // Learned words can be long: shrink and clip them rather than push
-        // the close and Dwell buttons off the toolbar.
+        // the close, Options and Dwell buttons out of view.
         div()
             .flex_1()
             .min_w_0()
@@ -772,21 +909,8 @@ impl KeyboardView {
             .map(|action| button(Target::Power(action), action.label(), self, cx))
             .collect();
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
+        self.menu_overlay(cx)
             .gap(px(14.))
-            .rounded(theme::KEY_RADIUS)
-            .bg(theme::overlay())
-            // Keep clicks and hovers from reaching the keys underneath.
-            .occlude()
-            // Occluding also hides the pointer from the panel's own move
-            // handler, which dwell drift and fade activity rely on.
-            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(
                 div()
                     .text_size(px(15.))
@@ -796,6 +920,137 @@ impl KeyboardView {
             .child(div().flex().gap(px(10.)).children(actions))
             // Cancel on a row of its own, away from Shut Down.
             .child(button(Target::PowerCancel, "Cancel", self, cx))
+    }
+
+    /// The opaque backdrop of a menu over the keys.
+    fn menu_overlay(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .rounded(theme::KEY_RADIUS)
+            .bg(theme::overlay())
+            // Keep clicks and hovers from reaching the keys underneath.
+            .occlude()
+            // Occluding also hides the pointer from the panel's own move
+            // handler, which dwell drift and fade activity rely on.
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
+    }
+
+    /// A choice in the Options menu.
+    fn menu_button(
+        &self,
+        target: Target,
+        label: String,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let bg = if selected {
+            theme::key_locked()
+        } else {
+            theme::key()
+        };
+        div()
+            .id(gpui::ElementId::from(format!("options-{target:?}")))
+            .relative()
+            .h(px(30.))
+            .min_w(px(64.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .overflow_hidden()
+            .bg(bg)
+            .hover(move |s| s.bg(if selected { bg } else { theme::key_hover() }))
+            .text_size(px(13.))
+            .text_color(theme::text())
+            .child(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.set_hovered(target, *hovered, window.mouse_position(), cx)
+            }))
+            .children(self.dwell_progress(target).map(dwell_fill))
+    }
+
+    /// The Options menu, drawn over the keys.
+    fn render_options_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows: Vec<AnyElement> = Setting::ROWS
+            .iter()
+            .map(|(label, choices)| {
+                let buttons: Vec<AnyElement> = choices
+                    .iter()
+                    .map(|choice| {
+                        self.menu_button(
+                            Target::Setting(*choice),
+                            choice.label(),
+                            choice.is_selected(&self.settings),
+                            cx,
+                        )
+                        .into_any_element()
+                    })
+                    .collect();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .w(px(170.))
+                            .text_size(px(13.))
+                            .text_color(theme::text())
+                            .child(*label),
+                    )
+                    .children(buttons)
+                    .into_any_element()
+            })
+            .collect();
+        self.menu_overlay(cx)
+            .gap(px(10.))
+            .child(div().flex().flex_col().gap(px(10.)).children(rows))
+            .child(self.menu_button(Target::OptionsDone, "Done".into(), false, cx))
+    }
+
+    /// A small icon-and-text button in the toolbar.
+    fn toolbar_button(
+        &self,
+        target: Target,
+        icon: &'static str,
+        label: &'static str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let bg = if on {
+            theme::key_locked()
+        } else {
+            theme::key()
+        };
+        div()
+            .id(label)
+            .flex_shrink_0()
+            .relative()
+            .h(px(20.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(5.))
+            .overflow_hidden()
+            .bg(bg)
+            .hover(move |s| s.bg(if on { bg } else { theme::key_hover() }))
+            .text_size(px(10.5))
+            .text_color(theme::text())
+            // The dwell fill rises behind the icon and label.
+            .children(self.dwell_progress(target).map(dwell_fill))
+            .child(svg().path(icon).size(px(12.)).text_color(theme::text()))
+            .child(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.set_hovered(target, *hovered, window.mouse_position(), cx)
+            }))
     }
 }
 
@@ -858,6 +1113,9 @@ impl Render for KeyboardView {
                     .children(rows)
                     .when(self.power.is_open(), |keys| {
                         keys.child(self.render_power_menu(cx))
+                    })
+                    .when(self.options_open, |keys| {
+                        keys.child(self.render_options_menu(cx))
                     }),
             )
     }

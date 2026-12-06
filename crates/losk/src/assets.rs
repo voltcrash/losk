@@ -28,6 +28,7 @@ icons!(
     "volume-up",
     "power",
     "dwell",
+    "options",
 );
 
 pub struct Assets;
@@ -69,6 +70,7 @@ pub fn control_icon(control: SystemControl) -> &'static str {
 
 pub const POWER_ICON: &str = "icons/power.svg";
 pub const DWELL_ICON: &str = "icons/dwell.svg";
+pub const OPTIONS_ICON: &str = "icons/options.svg";
 
 #[cfg(test)]
 mod tests {
@@ -96,5 +98,6 @@ mod tests {
         }
         assert!(Assets.load(POWER_ICON).unwrap().is_some());
         assert!(Assets.load(DWELL_ICON).unwrap().is_some());
+        assert!(Assets.load(OPTIONS_ICON).unwrap().is_some());
     }
 }

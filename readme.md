@@ -48,6 +48,24 @@ or shut down through systemd-logind. Lock and Sleep happen at once; Restart
 and Shut Down ask first, since they close every app. Set
 `LOSK_POWER_DRY_RUN=1` to only log the command instead.
 
+## Options
+
+The toolbar's **Options** button turns typing suggestions on or off and
+sets the fade delay, the faded opacity and the dwell time. Changes apply
+right away and are saved to `~/.config/losk/config.toml`:
+
+```toml
+suggestions = true
+
+[dwell]
+delay_ms = 1000
+
+[fade]
+enabled = true
+delay_secs = 10
+opacity_percent = 35
+```
+
 ## Typing suggestions
 
 While you type a word, up to three completions appear in the toolbar.
@@ -59,7 +77,8 @@ key or a shortcut.
 ## Fade after inactivity
 
 After ten seconds without use the keyboard fades to 35% opacity so you can
-see what is behind it. Move the pointer over it to bring it back.
+see what is behind it. Move the pointer over it to bring it back. Both
+numbers can be changed under Options.
 
 ## Dwell
 

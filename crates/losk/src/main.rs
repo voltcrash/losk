@@ -5,6 +5,7 @@ mod app;
 mod assets;
 mod hot_corner;
 mod keyboard;
+mod settings;
 mod theme;
 
 use gpui::App;
