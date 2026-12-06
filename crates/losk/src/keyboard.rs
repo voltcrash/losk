@@ -1,13 +1,13 @@
 //! The keyboard panel view.
 
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, ParentElement, Pixels, Render, Size, Styled,
-    Window, div, prelude::*, px, size,
+    AnyElement, Context, Div, IntoElement, MouseButton, ParentElement, Pixels, Render, Size,
+    Styled, Window, div, prelude::*, px, size, svg,
 };
 use losk_core::layout::ROW_UNITS;
-use losk_core::{Cell, Key, KeyAction, KeyboardState, Layout, ModState, Output};
+use losk_core::{Cell, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output};
 
-use crate::theme;
+use crate::{assets, theme};
 
 pub struct KeyboardView {
     layout: Layout,
@@ -91,42 +91,63 @@ impl KeyboardView {
         }
     }
 
+    /// The text and icons on a key face.
+    fn render_label(&self, key: &Key, face: &KeyFace, align: Align) -> Div {
+        let small = |text: &str, size: Pixels| {
+            div()
+                .text_size(size)
+                .text_color(theme::text_secondary())
+                .child(text.to_owned())
+        };
+        let label = div().flex().flex_col().text_color(theme::text());
+
+        let icon = match key.action {
+            // The icon shows the default meaning; with fn the key reads F<n>.
+            KeyAction::Function { control, .. } if face.secondary.is_some() => {
+                Some(assets::control_icon(control))
+            }
+            KeyAction::Power => Some(assets::POWER_ICON),
+            _ => None,
+        };
+        if let Some(icon) = icon {
+            let label = label
+                .items_center()
+                .gap(px(1.))
+                .child(svg().path(icon).size(px(15.)).text_color(theme::text()));
+            return match &face.secondary {
+                Some(secondary) => label.child(small(secondary, px(9.))),
+                None => label,
+            };
+        }
+
+        let is_char = matches!(key.action, KeyAction::Char { .. });
+        let big = is_char && face.secondary.is_none();
+        let primary = div()
+            .text_size(if big {
+                px(17.)
+            } else {
+                fit_text(&face.primary, key.width)
+            })
+            .child(face.primary.clone());
+        let Some(secondary) = &face.secondary else {
+            return label.child(primary);
+        };
+        // Shifted symbols and modifier glyphs sit above the main label.
+        let label = label
+            .child(small(secondary, if is_char { px(13.) } else { px(11.) }))
+            .child(primary);
+        match align {
+            Align::BottomRight => label.items_end(),
+            Align::BottomLeft => label.items_start(),
+            Align::Center => label.items_center(),
+        }
+    }
+
     fn render_key(&self, key: &Key, align: Align, cx: &mut Context<Self>) -> AnyElement {
         let id = key.id;
         let face = self.state.face(key);
         let bg = self.key_color(key);
-        let is_char = matches!(key.action, KeyAction::Char { .. });
-        let is_function = matches!(key.action, KeyAction::Function { .. });
-        let big = is_char && face.secondary.is_none() || matches!(key.action, KeyAction::Power);
-
-        let mut label = div().flex().flex_col().text_color(theme::text());
-        let primary = div()
-            .text_size(if big { px(17.) } else { px(12.) })
-            .child(face.primary.clone());
-        match (&face.secondary, is_function) {
-            (Some(secondary), true) => {
-                label = label.items_center().child(primary).child(
-                    div()
-                        .text_size(px(9.))
-                        .text_color(theme::text_secondary())
-                        .child(secondary.clone()),
-                );
-            }
-            (Some(secondary), false) => {
-                let secondary = div()
-                    .text_size(if is_char { px(13.) } else { px(11.) })
-                    .text_color(theme::text_secondary())
-                    .child(secondary.clone());
-                label = label.child(secondary).child(primary);
-                label = match align {
-                    Align::BottomRight => label.items_end(),
-                    Align::BottomLeft => label.items_start(),
-                    Align::Center => label.items_center(),
-                };
-            }
-            (None, _) => label = label.child(primary),
-        }
-
+        let label = self.render_label(key, &face, align);
         let mut face_el = div()
             .id(id)
             .relative()
@@ -134,9 +155,10 @@ impl KeyboardView {
             .rounded(theme::KEY_RADIUS)
             .bg(bg)
             .hover(|s| s.bg(theme::key_hover()))
+            .overflow_hidden()
             .flex()
-            .px(px(6.))
-            .py(px(3.))
+            .px(px(5.))
+            .py(px(2.))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.press(id, cx)),
@@ -203,13 +225,14 @@ impl KeyboardView {
                     .child(
                         div()
                             .flex_1()
+                            .min_h_0()
                             .child(self.render_key(top, Align::Center, cx)),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(self.render_key(bottom, Align::Center, cx)),
-                    ),
+                    .child(div().flex_1().min_h_0().child(self.render_key(
+                        bottom,
+                        Align::Center,
+                        cx,
+                    ))),
             ),
         }
         .into_any_element()
@@ -273,4 +296,14 @@ impl Render for KeyboardView {
             .child(self.render_toolbar(cx))
             .children(rows)
     }
+}
+
+/// A label size that fits `text` on one line of a key `width` units wide.
+fn fit_text(text: &str, width: f32) -> Pixels {
+    /// Average advance of a lowercase sans-serif glyph, in ems.
+    const EM_PER_CHAR: f32 = 0.63;
+    const MAX: f32 = 10.5;
+    let available = f32::from(theme::UNIT * width - theme::GAP - px(10.));
+    let chars = text.chars().count().max(1) as f32;
+    px((available / (chars * EM_PER_CHAR)).min(MAX))
 }
