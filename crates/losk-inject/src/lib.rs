@@ -166,8 +166,10 @@ impl VirtualKeyboard {
         // Uploading it again would bounce it back once more, and resets the
         // compositor's modifier state each time.
         if self.uploaded.as_ref() == Some(text) {
+            log::debug!("keymap unchanged ({} bytes)", text.len());
             return Ok(());
         }
+        log::debug!("uploading keymap ({} bytes)", text.len());
         // Send a file of our own: the protocol hands the fd to the compositor,
         // and the seat's fd may be shared with or sealed by other clients.
         let mut file = tempfile::tempfile().context("could not create a keymap file")?;
@@ -221,6 +223,11 @@ impl Injector for VirtualKeyboard {
         } else {
             wl_keyboard::KeyState::Released
         };
+        log::debug!(
+            "key {} {}",
+            event.code.0,
+            if event.pressed { "down" } else { "up" }
+        );
         self.keyboard
             .key(self.time(), u32::from(event.code.0), state.into());
         if let Some(xkb) = &mut self.state.xkb {
@@ -297,6 +304,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         {
             match read_keymap(&fd, size) {
                 Ok(text) => {
+                    log::debug!("seat keymap ({} bytes)", text.len());
                     state.keymap = Some(text);
                     state.keymap_changed = true;
                 }
@@ -322,6 +330,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             return;
         };
         let has_keyboard = capabilities.contains(wl_seat::Capability::Keyboard);
+        log::debug!("seat capabilities: {capabilities:?}");
         if has_keyboard && state.seat_keyboard.is_none() {
             // A keyboard was there at startup or was just plugged in: follow
             // its keymap from now on.
