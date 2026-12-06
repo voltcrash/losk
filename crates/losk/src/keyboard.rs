@@ -76,7 +76,9 @@ impl KeyboardView {
                     }
                 }
             }));
-            self.restart_dwell();
+            // The pointer is on the Dwell button that was just clicked; don't
+            // let resting there click it straight back off.
+            self.mark_dwell_clicked();
         }
         cx.notify();
     }
@@ -86,6 +88,14 @@ impl KeyboardView {
         let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
         self.dwell
             .pointer_moved(position, self.hovered, Instant::now());
+    }
+
+    /// Treats whatever is under the pointer as just clicked, so a dwell
+    /// doesn't click it a second time.
+    fn mark_dwell_clicked(&mut self) {
+        let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
+        self.dwell
+            .mark_clicked(position, self.hovered, Instant::now());
     }
 
     fn set_hovered(&mut self, target: Target, hovered: bool, cx: &mut Context<Self>) {
