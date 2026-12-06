@@ -10,7 +10,7 @@ use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
     Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyEvent, KeyFace, KeyboardState,
-    Layout, ModState, Output, PowerAction, Suggester, TextEffect,
+    Layout, ModState, Output, PowerAction, PowerMenu, Suggester, TextEffect,
 };
 
 use losk_inject::Injector;
@@ -36,8 +36,8 @@ pub struct KeyboardView {
     suggester: Suggester,
     /// The suggestions on screen, so a click picks the word it showed.
     suggestions: Vec<String>,
-    /// Whether the power key's menu covers the keys.
-    power_menu: bool,
+    /// The power key's menu, drawn over the keys while open.
+    power: PowerMenu,
 }
 
 /// How many typing suggestions the toolbar shows.
@@ -80,7 +80,7 @@ impl KeyboardView {
             fade_task: None,
             suggester: Suggester::new(),
             suggestions: Vec::new(),
-            power_menu: false,
+            power: PowerMenu::Closed,
         }
     }
 
@@ -232,12 +232,13 @@ impl KeyboardView {
             Target::DwellToggle => self.toggle_dwell(cx),
             Target::Suggestion(i) => self.accept_suggestion(i, cx),
             Target::Power(action) => {
-                self.power_menu = false;
-                run_power_action(action);
+                if let Some(action) = self.power.choose(action) {
+                    run_power_action(action);
+                }
                 cx.notify();
             }
             Target::PowerCancel => {
-                self.power_menu = false;
+                self.power.cancel();
                 cx.notify();
             }
         }
@@ -363,7 +364,7 @@ impl KeyboardView {
                         log::error!("could not send key {}: {err:#}", event.code.0);
                     }
                 }
-                Output::Power => self.power_menu = !self.power_menu,
+                Output::Power => self.power.toggle(),
             }
         }
     }
@@ -651,12 +652,20 @@ impl KeyboardView {
 }
 
 impl KeyboardView {
-    /// The power key's menu, drawn over the keys.
+    /// The power key's menu, drawn over the keys: the actions, or a
+    /// question before restarting or shutting down.
     fn render_power_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |target: Target, label: &'static str, this: &Self, cx: &mut Context<Self>| {
             let id = match target {
                 Target::Power(action) => action.label(),
                 _ => "cancel",
+            };
+            let (bg, hover) = match (target, this.power) {
+                // The button that actually ends the session stands out.
+                (Target::Power(_), PowerMenu::Confirm(_)) => {
+                    (theme::danger(), theme::danger_hover())
+                }
+                _ => (theme::key(), theme::key_hover()),
             };
             div()
                 .id(id)
@@ -667,8 +676,8 @@ impl KeyboardView {
                 .items_center()
                 .rounded(px(7.))
                 .overflow_hidden()
-                .bg(theme::key())
-                .hover(|s| s.bg(theme::key_hover()))
+                .bg(bg)
+                .hover(move |s| s.bg(hover))
                 .text_size(px(13.))
                 .text_color(theme::text())
                 .child(label)
@@ -678,11 +687,17 @@ impl KeyboardView {
                 }))
                 .children(this.dwell_progress(target).map(dwell_fill))
         };
-        let mut buttons = Vec::new();
-        for action in PowerAction::ALL {
-            buttons.push(button(Target::Power(action), action.label(), self, cx));
-        }
-        buttons.push(button(Target::PowerCancel, "Cancel", self, cx));
+        let (title, actions): (&str, Vec<PowerAction>) = match self.power {
+            PowerMenu::Confirm(action) => (action.question(), vec![action]),
+            _ => (
+                "What do you want your computer to do?",
+                PowerAction::ALL.to_vec(),
+            ),
+        };
+        let actions: Vec<_> = actions
+            .into_iter()
+            .map(|action| button(Target::Power(action), action.label(), self, cx))
+            .collect();
 
         div()
             .absolute()
@@ -700,9 +715,11 @@ impl KeyboardView {
                 div()
                     .text_size(px(15.))
                     .text_color(theme::text())
-                    .child("What do you want your computer to do?"),
+                    .child(title),
             )
-            .child(div().flex().gap(px(10.)).children(buttons))
+            .child(div().flex().gap(px(10.)).children(actions))
+            // Cancel on a row of its own, away from Shut Down.
+            .child(button(Target::PowerCancel, "Cancel", self, cx))
     }
 }
 
@@ -778,7 +795,7 @@ impl Render for KeyboardView {
                     .flex()
                     .flex_col()
                     .children(rows)
-                    .when(self.power_menu, |keys| {
+                    .when(self.power.is_open(), |keys| {
                         keys.child(self.render_power_menu(cx))
                     }),
             )
