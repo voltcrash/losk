@@ -1,0 +1,17 @@
+[package]
+name = "losk-inject"
+description = "Sends losk key events to the Wayland compositor"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+losk-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.8", default-features = false }

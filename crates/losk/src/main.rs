@@ -5,6 +5,8 @@ mod assets;
 mod keyboard;
 mod theme;
 
+use losk_inject::{Injector, LogInjector, VirtualKeyboard};
+
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui::{
     App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
@@ -40,7 +42,10 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            let window = cx.open_window(options, |_, cx| cx.new(keyboard::KeyboardView::new));
+            let injector = injector();
+            let window = cx.open_window(options, |_, cx| {
+                cx.new(|_| keyboard::KeyboardView::new(injector))
+            });
             cx.spawn(async move |cx| {
                 if let Err(err) = window.await {
                     log::error!("could not open the keyboard window: {err:#}");
@@ -49,4 +54,16 @@ fn main() {
             })
             .detach();
         });
+}
+
+/// The Wayland virtual keyboard, or a logging stand-in if the compositor
+/// does not offer one.
+fn injector() -> Box<dyn Injector> {
+    match VirtualKeyboard::connect() {
+        Ok(keyboard) => Box::new(keyboard),
+        Err(err) => {
+            log::warn!("keys will only be logged: {err:#}");
+            Box::new(LogInjector)
+        }
+    }
 }

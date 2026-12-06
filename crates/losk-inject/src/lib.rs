@@ -1,0 +1,292 @@
+//! Delivers key events to the focused application through the Wayland
+//! `zwp_virtual_keyboard_v1` protocol.
+//!
+//! The virtual keyboard needs a keymap before it can send keys. losk reuses
+//! the keymap the compositor gives the seat's physical keyboard, so injected
+//! evdev codes mean the same thing as the user's own keys, whatever layout
+//! they use.
+//!
+//! Not every compositor derives modifier state from a virtual keyboard's key
+//! events, so losk runs the keymap through xkbcommon itself and sends the
+//! resulting modifier masks alongside the keys.
+
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::FileExt as _;
+use std::time::Instant;
+
+use anyhow::{Context as _, bail};
+use losk_core::KeyEvent;
+use wayland_client::protocol::{wl_keyboard, wl_registry, wl_seat};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+};
+use xkbcommon::xkb;
+
+/// Something that can deliver key events to the system.
+pub trait Injector {
+    fn send(&mut self, event: KeyEvent) -> anyhow::Result<()>;
+}
+
+/// An injector that only logs, for compositors without a virtual keyboard.
+pub struct LogInjector;
+
+impl Injector for LogInjector {
+    fn send(&mut self, event: KeyEvent) -> anyhow::Result<()> {
+        log::info!(
+            "key {} {}",
+            event.code.0,
+            if event.pressed { "down" } else { "up" }
+        );
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct State {
+    seat: Option<wl_seat::WlSeat>,
+    manager: Option<ZwpVirtualKeyboardManagerV1>,
+    /// The latest xkb keymap from the seat keyboard, with its size.
+    keymap: Option<(OwnedFd, u32)>,
+    keymap_changed: bool,
+    /// Modifier state of the virtual keyboard, tracked with the keymap.
+    xkb: Option<xkb::State>,
+}
+
+/// Compiles the keymap behind `fd` into a fresh xkb state.
+fn xkb_state(fd: &OwnedFd, size: u32) -> anyhow::Result<xkb::State> {
+    // Read at an explicit offset: compositors may hand every client the same
+    // open file, and moving its shared offset would break the next reader.
+    let mut text = vec![0; size as usize];
+    std::fs::File::from(fd.try_clone()?).read_exact_at(&mut text, 0)?;
+    // The keymap is a NUL-terminated C string.
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    text.truncate(end);
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkb::Keymap::new_from_string(
+        &context,
+        String::from_utf8(text)?,
+        xkb::KEYMAP_FORMAT_TEXT_V1,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .context("could not compile the seat keymap")?;
+    Ok(xkb::State::new(&keymap))
+}
+
+/// A virtual keyboard on the compositor's default seat.
+pub struct VirtualKeyboard {
+    connection: Connection,
+    queue: EventQueue<State>,
+    state: State,
+    keyboard: ZwpVirtualKeyboardV1,
+    _seat_keyboard: wl_keyboard::WlKeyboard,
+    epoch: Instant,
+}
+
+impl VirtualKeyboard {
+    /// Connects to the compositor named by `WAYLAND_DISPLAY`.
+    pub fn connect() -> anyhow::Result<Self> {
+        let connection =
+            Connection::connect_to_env().context("could not connect to the Wayland compositor")?;
+        let mut queue = connection.new_event_queue();
+        let qh = queue.handle();
+        connection.display().get_registry(&qh, ());
+        let mut state = State::default();
+        queue.roundtrip(&mut state)?;
+
+        let Some(manager) = state.manager.clone() else {
+            bail!("the compositor does not support zwp_virtual_keyboard_manager_v1");
+        };
+        let Some(seat) = state.seat.clone() else {
+            bail!("the compositor has no seat");
+        };
+
+        // The compositor sends the seat keyboard's keymap as soon as the
+        // wl_keyboard is created.
+        let seat_keyboard = seat.get_keyboard(&qh, ());
+        let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
+        queue.roundtrip(&mut state)?;
+
+        let mut this = Self {
+            connection,
+            queue,
+            state,
+            keyboard,
+            _seat_keyboard: seat_keyboard,
+            epoch: Instant::now(),
+        };
+        if !this.upload_keymap() {
+            bail!("the compositor did not send a keymap for the seat keyboard");
+        }
+        Ok(this)
+    }
+
+    /// Hands the latest seat keymap to the virtual keyboard. Returns false if
+    /// there is none.
+    fn upload_keymap(&mut self) -> bool {
+        let Some((fd, size)) = &self.state.keymap else {
+            return false;
+        };
+        self.keyboard
+            .keymap(wl_keyboard::KeymapFormat::XkbV1.into(), fd.as_fd(), *size);
+        self.state.xkb = match xkb_state(fd, *size) {
+            Ok(state) => Some(state),
+            Err(err) => {
+                log::warn!("modifiers will not be sent: {err:#}");
+                None
+            }
+        };
+        self.state.keymap_changed = false;
+        true
+    }
+
+    /// Reads events that arrived since the last call without blocking, so a
+    /// layout switch reaches the virtual keyboard.
+    fn poll(&mut self) -> anyhow::Result<()> {
+        self.connection.flush()?;
+        if let Some(guard) = self.connection.prepare_read() {
+            // Nothing to read is the common case, not an error.
+            if let Err(err) = guard.read()
+                && !matches!(err, wayland_client::backend::WaylandError::Io(ref io)
+                    if io.kind() == std::io::ErrorKind::WouldBlock)
+            {
+                return Err(err.into());
+            }
+        }
+        self.queue.dispatch_pending(&mut self.state)?;
+        if self.state.keymap_changed {
+            self.upload_keymap();
+        }
+        Ok(())
+    }
+
+    fn time(&self) -> u32 {
+        // Wrapping is fine: clients only compare nearby timestamps.
+        self.epoch.elapsed().as_millis() as u32
+    }
+}
+
+impl Injector for VirtualKeyboard {
+    fn send(&mut self, event: KeyEvent) -> anyhow::Result<()> {
+        self.poll()?;
+        let state = if event.pressed {
+            wl_keyboard::KeyState::Pressed
+        } else {
+            wl_keyboard::KeyState::Released
+        };
+        self.keyboard
+            .key(self.time(), u32::from(event.code.0), state.into());
+        if let Some(xkb) = &mut self.state.xkb {
+            let direction = if event.pressed {
+                xkb::KeyDirection::Down
+            } else {
+                xkb::KeyDirection::Up
+            };
+            // xkb keycodes are evdev codes offset by 8.
+            let changed = xkb.update_key((u32::from(event.code.0) + 8).into(), direction);
+            if changed != 0 {
+                self.keyboard.modifiers(
+                    xkb.serialize_mods(xkb::STATE_MODS_DEPRESSED),
+                    xkb.serialize_mods(xkb::STATE_MODS_LATCHED),
+                    xkb.serialize_mods(xkb::STATE_MODS_LOCKED),
+                    xkb.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
+                );
+            }
+        }
+        self.connection.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for VirtualKeyboard {
+    fn drop(&mut self) {
+        self.keyboard.destroy();
+        let _ = self.connection.flush();
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for State {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            match interface.as_str() {
+                "wl_seat" if state.seat.is_none() => {
+                    state.seat = Some(registry.bind(name, version.min(7), qh, ()));
+                }
+                "zwp_virtual_keyboard_manager_v1" => {
+                    state.manager = Some(registry.bind(name, 1, qh, ()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Keymap {
+            format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+            fd,
+            size,
+        } = event
+        {
+            state.keymap = Some((fd, size));
+            state.keymap_changed = true;
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &wl_seat::WlSeat,
+        _: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &ZwpVirtualKeyboardManagerV1,
+        _: <ZwpVirtualKeyboardManagerV1 as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &ZwpVirtualKeyboardV1,
+        _: <ZwpVirtualKeyboardV1 as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
