@@ -807,7 +807,7 @@ impl KeyboardView {
 }
 
 impl KeyboardView {
-    /// Completions for the word being typed, between the close and Dwell
+    /// Completions for the word being typed, between the close and Options
     /// buttons.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Typing stays out of reach while a menu covers the keys.
@@ -841,7 +841,7 @@ impl KeyboardView {
                 .children(self.dwell_progress(target).map(dwell_fill))
         });
         // Learned words can be long: shrink and clip them rather than push
-        // the close and Dwell buttons off the toolbar.
+        // the close, Options and Dwell buttons out of view.
         div()
             .flex_1()
             .min_w_0()
