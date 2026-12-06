@@ -206,7 +206,15 @@ impl VirtualKeyboard {
                 return Err(err.into());
             }
         }
+        let had_keyboard = self.state.seat_keyboard.is_some();
         self.queue.dispatch_pending(&mut self.state)?;
+        if !had_keyboard && self.state.seat_keyboard.is_some() {
+            // A keyboard just appeared and we asked for it: wait for its
+            // keymap, so the key about to be sent uses it. Otherwise the key
+            // would make the virtual keyboard active again, and its keymap
+            // echo would arrive after the new one and replace it.
+            self.queue.roundtrip(&mut self.state)?;
+        }
         if self.state.keymap_changed {
             self.upload_keymap()?;
         }
