@@ -59,6 +59,10 @@ pub fn open(cx: &mut App) {
             namespace: "losk-hot-corner".into(),
             layer: Layer::Overlay,
             anchor: Anchor::TOP | Anchor::RIGHT,
+            // Stay in the real corner even when a bar reserves that edge;
+            // with the default zone of 0 the compositor moves the surface
+            // out of the bar's way.
+            exclusive_zone: Some(px(-1.)),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
         }),
