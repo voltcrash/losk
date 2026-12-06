@@ -78,7 +78,12 @@ impl KeyboardView {
         if faded {
             cx.notify();
         }
-        self.schedule_fade(cx);
+        // Mouse moves arrive hundreds of times a second. While a timer is
+        // already waiting out the delay, let it wake at its old deadline
+        // and wait out the rest then, rather than replacing it each time.
+        if faded || self.fade_task.is_none() {
+            self.schedule_fade(cx);
+        }
     }
 
     fn schedule_fade(&mut self, cx: &mut Context<Self>) {
@@ -89,7 +94,11 @@ impl KeyboardView {
         self.fade_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |this, cx| {
-                cx.notify();
+                // The wake may only be the end of a delay that activity
+                // has since extended; redraw only when the panel is fading.
+                if this.fade.opacity(Instant::now()) < 1. {
+                    cx.notify();
+                }
                 this.schedule_fade(cx);
             })
             .ok();
