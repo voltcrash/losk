@@ -15,7 +15,8 @@ Early work. The workspace currently contains:
   evdev key codes and the keyboard state machine (sticky modifiers, caps
   lock, the `fn` layer).
 - `crates/losk-inject`: types into the focused app through the Wayland
-  `zwp_virtual_keyboard_v1` protocol, using the seat's own keymap.
+  `zwp_virtual_keyboard_v1` protocol, using the seat's own keymap, or
+  xkbcommon's default keymap on a seat with no physical keyboard.
 - `crates/losk`: the gpui app. It draws the keyboard in a wlr-layer-shell
   panel at the bottom of the screen that never takes keyboard focus, and
   watches the top-right hot corner.
@@ -61,6 +62,11 @@ A Wayland compositor with `zwlr_layer_shell_v1` and
 `zwp_virtual_keyboard_manager_v1` (Sway, Hyprland, niri, river, labwc and
 most wlroots compositors). Without the virtual keyboard, losk only logs the
 keys it would have sent.
+
+No physical keyboard is needed. On a tablet or touchscreen, losk types with
+xkbcommon's default keymap: US English, or whatever `XKB_DEFAULT_LAYOUT`
+(and the other `XKB_DEFAULT_*` variables) name. When a keyboard is plugged
+in, losk switches to its keymap.
 
 ## Development
 
