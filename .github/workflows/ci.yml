@@ -22,6 +22,12 @@ jobs:
           git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --quiet --detach FETCH_HEAD
           git log -1 --format='%H %s'
+      - name: Install gpui system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libvulkan-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
