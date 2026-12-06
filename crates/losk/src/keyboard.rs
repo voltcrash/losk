@@ -170,6 +170,17 @@ impl KeyboardView {
         .detach();
     }
 
+    /// The power menu opened, closed or changed its buttons, so something
+    /// new is under the pointer. Its buttons vanish without reporting hover
+    /// lost, so forget them; and don't dwell-click whatever appeared under
+    /// the still pointer (a key under Cancel, Shut Down's confirm button)
+    /// until the pointer moves.
+    fn power_menu_changed(&mut self) {
+        self.hovered = None;
+        self.dwell
+            .pause_at((f32::from(self.pointer.x), f32::from(self.pointer.y)));
+    }
+
     /// Treats `target` as just clicked, so a dwell doesn't click it a second
     /// time. The target is passed in rather than read from `hovered`: gpui
     /// reports hover lost while the button is held if the pointer jitters,
@@ -235,10 +246,12 @@ impl KeyboardView {
                 if let Some(action) = self.power.choose(action) {
                     run_power_action(action);
                 }
+                self.power_menu_changed();
                 cx.notify();
             }
             Target::PowerCancel => {
                 self.power.cancel();
+                self.power_menu_changed();
                 cx.notify();
             }
         }
@@ -364,7 +377,10 @@ impl KeyboardView {
                         log::error!("could not send key {}: {err:#}", event.code.0);
                     }
                 }
-                Output::Power => self.power.toggle(),
+                Output::Power => {
+                    self.power.toggle();
+                    self.power_menu_changed();
+                }
             }
         }
     }
