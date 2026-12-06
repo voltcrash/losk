@@ -19,4 +19,4 @@ pub use fade::{Fade, FadeConfig};
 pub mod suggest;
 pub use suggest::{Suggester, TextEffect};
 pub mod power;
-pub use power::PowerAction;
+pub use power::{PowerAction, PowerMenu};
