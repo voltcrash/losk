@@ -14,3 +14,5 @@ pub mod state;
 pub use state::{KeyEvent, KeyFace, KeyboardState, ModState, Output};
 pub mod dwell;
 pub use dwell::{Dwell, DwellConfig};
+pub mod fade;
+pub use fade::{Fade, FadeConfig};
