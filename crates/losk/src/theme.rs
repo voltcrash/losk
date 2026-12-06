@@ -61,5 +61,5 @@ pub fn close_button() -> Rgba {
 
 /// The rising fill on a key being dwelt on.
 pub fn dwell_fill() -> Rgba {
-    rgba(0x0a84ff80)
+    rgba(0xffffff40)
 }
