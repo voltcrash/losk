@@ -2,3 +2,7 @@
 //!
 //! Everything in this crate is pure logic with no I/O, so it can be unit
 //! tested without a compositor. The UI and injection crates build on it.
+
+pub mod keycode;
+
+pub use keycode::KeyCode;

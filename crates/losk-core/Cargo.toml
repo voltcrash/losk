@@ -3,7 +3,6 @@ name = "losk-core"
 description = "Platform-independent model of the losk on-screen keyboard"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 repository.workspace = true
 
 [lints]
