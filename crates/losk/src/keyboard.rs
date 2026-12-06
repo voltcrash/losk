@@ -1,11 +1,15 @@
 //! The keyboard panel view.
 
+use std::time::{Duration, Instant};
+
 use gpui::{
-    AnyElement, Context, Div, IntoElement, MouseButton, ParentElement, Pixels, Render, Size,
-    Styled, Window, div, prelude::*, px, size, svg,
+    AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
+    Point, Render, Size, Styled, Window, div, prelude::*, px, relative, size, svg,
 };
 use losk_core::layout::ROW_UNITS;
-use losk_core::{Cell, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output};
+use losk_core::{
+    Cell, Dwell, DwellConfig, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output,
+};
 
 use losk_inject::Injector;
 
@@ -16,7 +20,26 @@ pub struct KeyboardView {
     layout: Layout,
     state: KeyboardState,
     injector: Box<dyn Injector>,
+    dwell: Dwell<Target>,
+    dwell_enabled: bool,
+    /// Whether the dwell timer is running. It runs only while a click is
+    /// pending, so an idle or hidden panel doesn't wake up.
+    dwell_ticking: bool,
+    /// The target under the pointer and the last pointer position.
+    hovered: Option<Target>,
+    pointer: Point<Pixels>,
 }
+
+/// Something on the panel that can be clicked by dwelling on it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Target {
+    Key(&'static str),
+    Close,
+    DwellToggle,
+}
+
+/// How often a pending dwell click is checked and its progress redrawn.
+const DWELL_FRAME: Duration = Duration::from_millis(33);
 
 /// How a key's label sits on its face.
 #[derive(Copy, Clone)]
@@ -32,6 +55,126 @@ impl KeyboardView {
             layout: Layout::mac_us(),
             state: KeyboardState::new(),
             injector,
+            dwell: Dwell::new(DwellConfig::default()),
+            dwell_enabled: false,
+            dwell_ticking: false,
+            hovered: None,
+            pointer: Point::default(),
+        }
+    }
+
+    fn dwell_enabled(&self) -> bool {
+        self.dwell_enabled
+    }
+
+    fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
+        self.dwell_enabled = !self.dwell_enabled;
+        if self.dwell_enabled {
+            // The pointer is on the Dwell button that was just clicked; don't
+            // let resting there click it straight back off.
+            self.mark_dwell_clicked(Target::DwellToggle);
+        } else {
+            self.dwell.pointer_left();
+        }
+        cx.notify();
+    }
+
+    /// Starts a fresh rest on whatever is under the pointer.
+    fn restart_dwell(&mut self, cx: &mut Context<Self>) {
+        let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
+        self.dwell
+            .pointer_moved(position, self.hovered, Instant::now());
+        self.start_dwell_timer(cx);
+    }
+
+    /// Runs the dwell timer until no click is pending any more.
+    fn start_dwell_timer(&mut self, cx: &mut Context<Self>) {
+        if self.dwell_ticking || !self.dwell.is_pending() {
+            return;
+        }
+        self.dwell_ticking = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(DWELL_FRAME).await;
+                match this.update(cx, |this, cx| this.dwell_tick(cx)) {
+                    Ok(true) => {}
+                    Ok(false) | Err(_) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Treats `target` as just clicked, so a dwell doesn't click it a second
+    /// time. The target is passed in rather than read from `hovered`: gpui
+    /// reports hover lost while the button is held if the pointer jitters,
+    /// and hover back on the next frame.
+    fn mark_dwell_clicked(&mut self, target: Target) {
+        let position = (f32::from(self.pointer.x), f32::from(self.pointer.y));
+        self.dwell
+            .mark_clicked(position, Some(target), Instant::now());
+    }
+
+    /// `position` is where the pointer is now: gpui reports hover before
+    /// the panel sees the move, so `self.pointer` may still be stale.
+    fn set_hovered(
+        &mut self,
+        target: Target,
+        hovered: bool,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pointer = position;
+        if hovered {
+            self.hovered = Some(target);
+        } else if self.hovered == Some(target) {
+            self.hovered = None;
+        }
+        if self.dwell_enabled() {
+            self.restart_dwell(cx);
+            cx.notify();
+        }
+    }
+
+    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.pointer = event.position;
+        if self.dwell_enabled() {
+            self.restart_dwell(cx);
+        }
+    }
+
+    /// One frame of the dwell timer; returns whether it should keep running.
+    fn dwell_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(target) = self.dwell.tick(Instant::now()) {
+            self.click(target, cx);
+        }
+        // Redraw the fill, or clear it once the click has fired.
+        cx.notify();
+        let pending = self.dwell_enabled && self.dwell.is_pending();
+        self.dwell_ticking = pending;
+        pending
+    }
+
+    /// A full click on a target, as made by dwelling on it.
+    fn click(&mut self, target: Target, cx: &mut Context<Self>) {
+        match target {
+            Target::Key(id) => {
+                self.press(id, cx);
+                self.release(id, cx);
+            }
+            Target::Close => Losk::hide(cx),
+            Target::DwellToggle => self.toggle_dwell(cx),
+        }
+    }
+
+    /// How far along a dwell click on `target` is, if one is pending.
+    fn dwell_progress(&self, target: Target) -> Option<f32> {
+        if !self.dwell_enabled() {
+            return None;
+        }
+        match self.dwell.progress(Instant::now()) {
+            Some((t, progress)) if *t == target => Some(progress),
+            _ => None,
         }
     }
 
@@ -57,6 +200,9 @@ impl KeyboardView {
         if let Some(key) = self.find(id) {
             let out = self.state.press(&key);
             self.emit(out);
+            if self.dwell_enabled() {
+                self.mark_dwell_clicked(Target::Key(id));
+            }
             cx.notify();
         }
     }
@@ -71,8 +217,11 @@ impl KeyboardView {
         }
     }
 
-    /// Lets go of every held key.
+    /// Called when the panel hides: lets go of every held key and forgets
+    /// the pointer, so a stale dwell can't fire when the panel comes back.
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
+        self.hovered = None;
+        self.dwell.pointer_left();
         let out = self.state.release_all();
         if !out.is_empty() {
             self.emit(out);
@@ -196,7 +345,13 @@ impl KeyboardView {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.release(id, cx)),
-            );
+            )
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::Key(id), *hovered, window.mouse_position(), cx)
+            }));
+        if let Some(progress) = self.dwell_progress(Target::Key(id)) {
+            face_el = face_el.child(dwell_fill(progress));
+        }
         face_el = match align {
             Align::Center => face_el.items_center().justify_center(),
             Align::BottomLeft => face_el.items_end().justify_start(),
@@ -260,23 +415,80 @@ impl KeyboardView {
         .into_any_element()
     }
 
-    fn render_toolbar(&self) -> impl IntoElement {
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let close = div()
+            .id("close")
+            .relative()
+            .size(px(12.))
+            .rounded_full()
+            .overflow_hidden()
+            .bg(theme::close_button())
+            .on_click(cx.listener(|this, _, _, cx| this.click(Target::Close, cx)))
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::Close, *hovered, window.mouse_position(), cx)
+            }))
+            .children(self.dwell_progress(Target::Close).map(dwell_fill));
+
+        let dwell_on = self.dwell_enabled();
+        let dwell = div()
+            .id("dwell")
+            .relative()
+            .h(px(20.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(5.))
+            .overflow_hidden()
+            .bg(if dwell_on {
+                theme::key_locked()
+            } else {
+                theme::key()
+            })
+            .hover(move |s| {
+                s.bg(if dwell_on {
+                    theme::key_locked()
+                } else {
+                    theme::key_hover()
+                })
+            })
+            .text_size(px(10.5))
+            .text_color(theme::text())
+            .child(
+                svg()
+                    .path(assets::DWELL_ICON)
+                    .size(px(12.))
+                    .text_color(theme::text()),
+            )
+            .child("Dwell")
+            .on_click(cx.listener(|this, _, _, cx| this.click(Target::DwellToggle, cx)))
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::DwellToggle, *hovered, window.mouse_position(), cx)
+            }))
+            .children(self.dwell_progress(Target::DwellToggle).map(dwell_fill));
+
         div()
             .h(theme::TOOLBAR_HEIGHT)
             .flex()
             .flex_row()
             .items_center()
+            .justify_between()
             .px(theme::GAP / 2.)
-            .child(
-                div()
-                    .id("close")
-                    .size(px(12.))
-                    .rounded_full()
-                    .bg(theme::close_button())
-                    // Hiding releases held keys; see `Losk::hide`.
-                    .on_click(|_, _, cx| Losk::hide(cx)),
-            )
+            .child(close)
+            .child(dwell)
     }
+}
+
+/// A translucent fill rising from the bottom of a target as a dwell click
+/// approaches.
+fn dwell_fill(progress: f32) -> impl IntoElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(relative(progress))
+        .bg(theme::dwell_fill())
 }
 
 impl Render for KeyboardView {
@@ -315,7 +527,8 @@ impl Render for KeyboardView {
             .border_1()
             .border_color(theme::panel_border())
             .rounded(theme::PANEL_RADIUS)
-            .child(self.render_toolbar())
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
+            .child(self.render_toolbar(cx))
             .children(rows)
     }
 }

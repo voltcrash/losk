@@ -42,6 +42,14 @@ keyboard. The red button in its top-left corner hides it too.
 
 On Linux, control is Ctrl, option is Alt and command is Super.
 
+## Dwell
+
+Turn on **Dwell** in the toolbar to click without pressing a button: rest
+the pointer on a key for a second and losk clicks it. A light fill rises on
+the key as the click approaches. Moving the pointer more than a few pixels
+starts the wait again. Dwell works on everything on the keyboard panel,
+including the Dwell button itself.
+
 ## Requirements
 
 A Wayland compositor with `zwlr_layer_shell_v1` and

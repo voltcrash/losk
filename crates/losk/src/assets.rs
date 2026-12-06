@@ -27,6 +27,7 @@ icons!(
     "volume-down",
     "volume-up",
     "power",
+    "dwell",
 );
 
 pub struct Assets;
@@ -67,6 +68,7 @@ pub fn control_icon(control: SystemControl) -> &'static str {
 }
 
 pub const POWER_ICON: &str = "icons/power.svg";
+pub const DWELL_ICON: &str = "icons/dwell.svg";
 
 #[cfg(test)]
 mod tests {
@@ -93,5 +95,6 @@ mod tests {
             assert!(Assets.load(path).unwrap().is_some(), "missing {path}");
         }
         assert!(Assets.load(POWER_ICON).unwrap().is_some());
+        assert!(Assets.load(DWELL_ICON).unwrap().is_some());
     }
 }
