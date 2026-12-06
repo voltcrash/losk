@@ -128,9 +128,13 @@ impl VirtualKeyboard {
         };
 
         // The compositor sends the seat keyboard's keymap as soon as the
-        // wl_keyboard is created.
+        // wl_keyboard is created. Fetch it before creating the virtual
+        // keyboard: some compositors add that to the seat at once, and its
+        // capability must not pass for a physical keyboard.
+        if state.seat_keyboard.is_some() {
+            queue.roundtrip(&mut state)?;
+        }
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
-        queue.roundtrip(&mut state)?;
         if state.keymap.is_none() {
             log::info!("no keymap from the seat; using the default keymap");
             state.keymap = Some(default_keymap()?);
