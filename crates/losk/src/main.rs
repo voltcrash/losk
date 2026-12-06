@@ -1,58 +1,52 @@
 //! losk: a Linux on-screen keyboard modelled on the macOS Accessibility
 //! Keyboard.
 
+mod app;
 mod assets;
+mod hot_corner;
 mod keyboard;
 mod theme;
 
+use gpui::App;
 use losk_inject::{Injector, LogInjector, VirtualKeyboard};
 
-use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-use gpui::{
-    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
-    point, px,
-};
+use crate::app::Losk;
+
+const USAGE: &str = "\
+Usage: losk [--hidden]
+
+Shows the on-screen keyboard. Push the pointer into the top-right corner of
+the screen to hide or show it.
+
+Options:
+  --hidden    Start with the keyboard hidden (useful for autostart)
+  -h, --help  Print this help
+";
 
 fn main() {
+    let mut show = true;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--hidden" => show = false,
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return;
+            }
+            other => {
+                eprintln!("losk: unknown argument {other:?}\n\n{USAGE}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("losk=info,warn"))
         .init();
 
     gpui_platform::application()
         .with_assets(assets::Assets)
-        .run(|cx: &mut App| {
-            let size = keyboard::KeyboardView::window_size();
-            let options = WindowOptions {
-                titlebar: None,
-                focus: false,
-                window_bounds: Some(WindowBounds::Windowed(Bounds {
-                    origin: point(px(0.), px(0.)),
-                    size,
-                })),
-                app_id: Some("losk".into()),
-                window_background: WindowBackgroundAppearance::Transparent,
-                kind: WindowKind::LayerShell(LayerShellOptions {
-                    namespace: "losk".into(),
-                    layer: Layer::Overlay,
-                    anchor: Anchor::BOTTOM,
-                    margin: Some((px(0.), px(0.), px(24.), px(0.))),
-                    // Never take keyboard focus: keys must reach the app the
-                    // user is typing into.
-                    keyboard_interactivity: KeyboardInteractivity::None,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            let injector = injector();
-            let window = cx.open_window(options, |_, cx| {
-                cx.new(|_| keyboard::KeyboardView::new(injector))
-            });
-            cx.spawn(async move |cx| {
-                if let Err(err) = window.await {
-                    log::error!("could not open the keyboard window: {err:#}");
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
+        .run(move |cx: &mut App| {
+            Losk::init(injector(), show, cx);
+            hot_corner::open(cx);
         });
 }
 
