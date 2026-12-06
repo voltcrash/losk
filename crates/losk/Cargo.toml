@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 losk-core.workspace = true
+losk-inject.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 anyhow.workspace = true

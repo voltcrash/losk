@@ -7,11 +7,14 @@ use gpui::{
 use losk_core::layout::ROW_UNITS;
 use losk_core::{Cell, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, Output};
 
+use losk_inject::Injector;
+
 use crate::{assets, theme};
 
 pub struct KeyboardView {
     layout: Layout,
     state: KeyboardState,
+    injector: Box<dyn Injector>,
 }
 
 /// How a key's label sits on its face.
@@ -23,10 +26,11 @@ enum Align {
 }
 
 impl KeyboardView {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(injector: Box<dyn Injector>) -> Self {
         Self {
             layout: Layout::mac_us(),
             state: KeyboardState::new(),
+            injector,
         }
     }
 
@@ -69,11 +73,11 @@ impl KeyboardView {
     fn emit(&mut self, outputs: Vec<Output>) {
         for output in outputs {
             match output {
-                Output::Key(event) => log::info!(
-                    "key {} {}",
-                    event.code.0,
-                    if event.pressed { "down" } else { "up" }
-                ),
+                Output::Key(event) => {
+                    if let Err(err) = self.injector.send(event) {
+                        log::error!("could not send key {}: {err:#}", event.code.0);
+                    }
+                }
                 Output::Power => log::info!("power key pressed"),
             }
         }
@@ -259,7 +263,12 @@ impl KeyboardView {
                     .size(px(12.))
                     .rounded_full()
                     .bg(theme::close_button())
-                    .on_click(cx.listener(|_, _, _, cx| cx.quit())),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        // Never leave a key stuck down in the focused app.
+                        let out = this.state.release_all();
+                        this.emit(out);
+                        cx.quit();
+                    })),
             )
     }
 }
