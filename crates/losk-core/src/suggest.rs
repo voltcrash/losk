@@ -86,7 +86,7 @@ impl Suggester {
     /// Up to `limit` completions for the current word, best first, in the
     /// case the user started typing in.
     pub fn suggestions(&self, limit: usize) -> Vec<String> {
-        if self.current.is_empty() {
+        if limit == 0 || self.current.is_empty() {
             return Vec::new();
         }
         let prefix = self.current.to_lowercase();
@@ -174,6 +174,13 @@ mod tests {
     fn nothing_without_a_prefix() {
         let s = Suggester::new();
         assert!(s.suggestions(3).is_empty());
+    }
+
+    #[test]
+    fn a_zero_limit_gives_nothing() {
+        let mut s = Suggester::new();
+        typed(&mut s, "t");
+        assert!(s.suggestions(0).is_empty());
     }
 
     #[test]
