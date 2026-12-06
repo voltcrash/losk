@@ -8,6 +8,10 @@ pub const UNIT: Pixels = px(44.);
 pub const GAP: Pixels = px(5.);
 /// Padding around the key area.
 pub const PADDING: Pixels = px(10.);
+/// Padding above the toolbar.
+pub const TOP_PADDING: Pixels = px(4.);
+/// Width of the panel border (`border_1`).
+pub const BORDER: Pixels = px(1.);
 /// Height of the toolbar above the keys.
 pub const TOOLBAR_HEIGHT: Pixels = px(28.);
 pub const KEY_RADIUS: Pixels = px(6.);

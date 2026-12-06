@@ -35,8 +35,12 @@ impl KeyboardView {
         let layout = Layout::mac_us();
         let rows: f32 = layout.rows.iter().map(|r| r.height).sum();
         size(
-            theme::UNIT * ROW_UNITS + theme::PADDING * 2.,
-            theme::UNIT * rows + theme::TOOLBAR_HEIGHT + theme::PADDING * 2.,
+            theme::UNIT * ROW_UNITS + theme::PADDING * 2. + theme::BORDER * 2.,
+            theme::UNIT * rows
+                + theme::TOOLBAR_HEIGHT
+                + theme::TOP_PADDING
+                + theme::PADDING
+                + theme::BORDER * 2.,
         )
     }
 
@@ -125,6 +129,9 @@ impl KeyboardView {
         let primary = div()
             .text_size(if big {
                 px(17.)
+            } else if is_char {
+                // The unshifted symbol under its shifted one.
+                px(14.)
             } else {
                 fit_text(&face.primary, key.width)
             })
@@ -133,9 +140,7 @@ impl KeyboardView {
             return label.child(primary);
         };
         // Shifted symbols and modifier glyphs sit above the main label.
-        let label = label
-            .child(small(secondary, if is_char { px(13.) } else { px(11.) }))
-            .child(primary);
+        let label = label.child(small(secondary, px(11.))).child(primary);
         match align {
             Align::BottomRight => label.items_end(),
             Align::BottomLeft => label.items_start(),
@@ -264,7 +269,6 @@ impl Render for KeyboardView {
         let rows: Vec<AnyElement> = self
             .layout
             .rows
-            .clone()
             .iter()
             .map(|row| {
                 let mut offset = 0.;
@@ -291,7 +295,7 @@ impl Render for KeyboardView {
             .flex()
             .flex_col()
             .p(theme::PADDING)
-            .pt(px(4.))
+            .pt(theme::TOP_PADDING)
             .bg(theme::panel())
             .border_1()
             .border_color(theme::panel_border())
