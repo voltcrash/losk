@@ -58,3 +58,8 @@ pub fn caps_light() -> Rgba {
 pub fn close_button() -> Rgba {
     rgb(0xff5f57)
 }
+
+/// The rising fill on a key being dwelt on.
+pub fn dwell_fill() -> Rgba {
+    rgba(0x0a84ff80)
+}
