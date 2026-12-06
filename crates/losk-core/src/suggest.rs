@@ -61,6 +61,9 @@ impl Suggester {
 
     pub fn apply(&mut self, effect: TextEffect) {
         match effect {
+            // An apostrophe only belongs to a word inside it ("don't");
+            // before a word it is an opening quote.
+            TextEffect::Char('\'') if self.current.is_empty() => {}
             TextEffect::Char(c) if is_word_char(c) => self.current.push(c),
             TextEffect::Char(_) | TextEffect::WordBreak => self.finish_word(),
             TextEffect::Backspace => {
@@ -73,6 +76,8 @@ impl Suggester {
 
     fn finish_word(&mut self) {
         let word = std::mem::take(&mut self.current).to_lowercase();
+        // A trailing apostrophe closes a quote or marks a plural possessive.
+        let word = word.trim_end_matches('\'').to_owned();
         if word.chars().filter(|c| c.is_alphabetic()).count() >= 2 {
             *self.learned.entry(word).or_default() += 1;
         }
@@ -193,6 +198,19 @@ mod tests {
         assert_eq!(s.current(), "");
         typed(&mut s, "a.");
         assert_eq!(s.current(), "");
+    }
+
+    #[test]
+    fn quotes_around_words_are_not_part_of_them() {
+        let mut s = Suggester::new();
+        typed(&mut s, "'hel");
+        assert_eq!(s.current(), "hel");
+        typed(&mut s, "lo' world' don't ");
+        typed(&mut s, "hel");
+        assert_eq!(s.suggestions(1), vec!["hello"]);
+        assert!(s.learned.contains_key("world"));
+        assert!(s.learned.contains_key("don't"));
+        assert!(!s.learned.keys().any(|w| w.ends_with('\'')));
     }
 
     #[test]
