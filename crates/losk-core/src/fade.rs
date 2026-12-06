@@ -60,7 +60,7 @@ impl Fade {
 
     /// The panel opacity at `now`.
     pub fn opacity(&self, now: Instant) -> f32 {
-        let Some(fading) = self.fading_for(now) else {
+        let Some(fading) = self.fading_for(now).filter(|_| self.fades()) else {
             return 1.;
         };
         let transition = self.config.transition.as_secs_f32();
@@ -75,8 +75,7 @@ impl Fade {
 
     /// How long until the opacity next changes, or `None` if it is settled.
     pub fn next_change(&self, now: Instant) -> Option<Duration> {
-        // Fading to full opacity never changes anything.
-        if !self.config.enabled || self.config.opacity >= 1. {
+        if !self.fades() {
             return None;
         }
         let idle = now.saturating_duration_since(self.last_activity);
@@ -90,6 +89,12 @@ impl Fade {
             .filter(|left| !left.is_zero())?;
         // About one frame at a time, landing exactly on the end.
         Some(left.min(FRAME))
+    }
+
+    /// Whether there is any fading to do. A target of full opacity (or NaN)
+    /// never changes anything.
+    fn fades(&self) -> bool {
+        self.config.enabled && self.config.opacity < 1.
     }
 
     /// Time spent fading so far, if the fade has started.
@@ -204,6 +209,15 @@ mod tests {
         );
         assert_eq!(f.opacity(t0 + 5000 * MS), 1.);
         // Nothing to animate when the target is fully opaque.
+        assert_eq!(f.next_change(t0), None);
+        f.set_config(
+            FadeConfig {
+                opacity: f32::NAN,
+                ..f.config()
+            },
+            t0,
+        );
+        assert_eq!(f.opacity(t0 + 5000 * MS), 1.);
         assert_eq!(f.next_change(t0), None);
     }
 
