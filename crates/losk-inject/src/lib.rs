@@ -213,9 +213,12 @@ impl VirtualKeyboard {
                 return Err(err.into());
             }
         }
-        let had_keyboard = self.state.seat_keyboard.is_some();
+        let before = self.state.seat_keyboard.as_ref().map(|k| k.id());
         self.queue.dispatch_pending(&mut self.state)?;
-        if !had_keyboard && self.state.seat_keyboard.is_some() {
+        let after = self.state.seat_keyboard.as_ref().map(|k| k.id());
+        // Compare objects, not presence: while idle, one keyboard may have
+        // been unplugged and another plugged in.
+        if after.is_some() && after != before {
             // A keyboard just appeared and we asked for it: wait for its
             // keymap, so the key about to be sent uses it. Otherwise the key
             // would make the virtual keyboard active again, and its keymap
