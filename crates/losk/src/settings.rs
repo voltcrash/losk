@@ -1,8 +1,5 @@
 //! User settings, saved as TOML in `$XDG_CONFIG_HOME/losk/config.toml`.
 
-// The Options menu, added next, is what reads and writes these.
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

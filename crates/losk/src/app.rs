@@ -8,6 +8,7 @@ use gpui::{
 use losk_inject::Injector;
 
 use crate::keyboard::KeyboardView;
+use crate::settings::Settings;
 
 enum Panel {
     Hidden,
@@ -27,7 +28,9 @@ impl Global for Losk {}
 
 impl Losk {
     pub fn init(injector: Box<dyn Injector>, show: bool, cx: &mut App) {
-        let keyboard = cx.new(|_| KeyboardView::new(injector));
+        let path = Settings::path();
+        let settings = path.as_deref().map(Settings::load).unwrap_or_default();
+        let keyboard = cx.new(|_| KeyboardView::new(injector, settings, path));
         cx.set_global(Losk {
             keyboard,
             panel: Panel::Hidden,
