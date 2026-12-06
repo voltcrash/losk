@@ -10,7 +10,7 @@ use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
     Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyEvent, KeyFace, KeyboardState,
-    Layout, ModState, Output, Suggester, TextEffect,
+    Layout, ModState, Output, PowerAction, Suggester, TextEffect,
 };
 
 use losk_inject::Injector;
@@ -36,6 +36,8 @@ pub struct KeyboardView {
     suggester: Suggester,
     /// The suggestions on screen, so a click picks the word it showed.
     suggestions: Vec<String>,
+    /// Whether the power key's menu covers the keys.
+    power_menu: bool,
 }
 
 /// How many typing suggestions the toolbar shows.
@@ -48,6 +50,8 @@ enum Target {
     Close,
     DwellToggle,
     Suggestion(usize),
+    Power(PowerAction),
+    PowerCancel,
 }
 
 /// How often a pending dwell click is checked and its progress redrawn.
@@ -76,6 +80,7 @@ impl KeyboardView {
             fade_task: None,
             suggester: Suggester::new(),
             suggestions: Vec::new(),
+            power_menu: false,
         }
     }
 
@@ -226,6 +231,15 @@ impl KeyboardView {
             Target::Close => Losk::hide(cx),
             Target::DwellToggle => self.toggle_dwell(cx),
             Target::Suggestion(i) => self.accept_suggestion(i, cx),
+            Target::Power(action) => {
+                self.power_menu = false;
+                run_power_action(action);
+                cx.notify();
+            }
+            Target::PowerCancel => {
+                self.power_menu = false;
+                cx.notify();
+            }
         }
     }
 
@@ -349,7 +363,7 @@ impl KeyboardView {
                         log::error!("could not send key {}: {err:#}", event.code.0);
                     }
                 }
-                Output::Power => log::info!("power key pressed"),
+                Output::Power => self.power_menu = !self.power_menu,
             }
         }
     }
@@ -636,6 +650,77 @@ impl KeyboardView {
     }
 }
 
+impl KeyboardView {
+    /// The power key's menu, drawn over the keys.
+    fn render_power_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = |target: Target, label: &'static str, this: &Self, cx: &mut Context<Self>| {
+            let id = match target {
+                Target::Power(action) => action.label(),
+                _ => "cancel",
+            };
+            div()
+                .id(id)
+                .relative()
+                .h(px(32.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .rounded(px(7.))
+                .overflow_hidden()
+                .bg(theme::key())
+                .hover(|s| s.bg(theme::key_hover()))
+                .text_size(px(13.))
+                .text_color(theme::text())
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                    this.set_hovered(target, *hovered, window.mouse_position(), cx)
+                }))
+                .children(this.dwell_progress(target).map(dwell_fill))
+        };
+        let mut buttons = Vec::new();
+        for action in PowerAction::ALL {
+            buttons.push(button(Target::Power(action), action.label(), self, cx));
+        }
+        buttons.push(button(Target::PowerCancel, "Cancel", self, cx));
+
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(14.))
+            .rounded(theme::KEY_RADIUS)
+            .bg(theme::overlay())
+            // Keep clicks and hovers from reaching the keys underneath.
+            .occlude()
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .text_color(theme::text())
+                    .child("What do you want your computer to do?"),
+            )
+            .child(div().flex().gap(px(10.)).children(buttons))
+    }
+}
+
+/// Carries out a power action. With `LOSK_POWER_DRY_RUN` set it only logs
+/// the command, which keeps testing from powering the machine off.
+fn run_power_action(action: PowerAction) {
+    let (program, args) = action.command();
+    if std::env::var_os("LOSK_POWER_DRY_RUN").is_some() {
+        log::info!("dry run: {program} {}", args.join(" "));
+        return;
+    }
+    match std::process::Command::new(program).args(args).spawn() {
+        // Reap the child so it does not linger as a zombie.
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(err) => log::error!("could not run {program}: {err}"),
+    }
+}
+
 /// A translucent fill rising from the bottom of a target as a dwell click
 /// approaches.
 fn dwell_fill(progress: f32) -> impl IntoElement {
@@ -687,7 +772,16 @@ impl Render for KeyboardView {
             .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_toolbar(cx))
-            .children(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .children(rows)
+                    .when(self.power_menu, |keys| {
+                        keys.child(self.render_power_menu(cx))
+                    }),
+            )
     }
 }
 

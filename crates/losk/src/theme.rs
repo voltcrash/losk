@@ -63,3 +63,8 @@ pub fn close_button() -> Rgba {
 pub fn dwell_fill() -> Rgba {
     rgba(0xffffff40)
 }
+
+/// Background of menus drawn over the keys.
+pub fn overlay() -> Rgba {
+    rgb(0x1e1e20)
+}
