@@ -170,6 +170,42 @@ impl KeyboardView {
         .detach();
     }
 
+    /// Carries out a power action. With `LOSK_POWER_DRY_RUN` set it only
+    /// logs the command, which keeps testing from powering the machine off.
+    fn run_power_action(&mut self, action: PowerAction, cx: &mut Context<Self>) {
+        // Nothing may stay held down across a lock or sleep, and the text
+        // around the cursor is anyone's guess afterwards.
+        let out = self.state.release_all();
+        self.emit(out);
+        self.edit_text(TextEffect::Reset);
+
+        let (program, args) = action.command();
+        if losk_core::power::dry_run(std::env::var_os("LOSK_POWER_DRY_RUN").as_deref()) {
+            log::info!("dry run: {program} {}", args.join(" "));
+            return;
+        }
+        // Off the UI thread: systemctl can wait on polkit or inhibitors.
+        cx.background_executor()
+            .spawn(async move {
+                let output = std::process::Command::new(program)
+                    .args(args)
+                    // Never let it prompt on the terminal losk started from.
+                    .stdin(std::process::Stdio::null())
+                    .output();
+                match output {
+                    Ok(output) if output.status.success() => {}
+                    Ok(output) => log::error!(
+                        "{program} {} failed ({}): {}",
+                        args.join(" "),
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                    Err(err) => log::error!("could not run {program}: {err}"),
+                }
+            })
+            .detach();
+    }
+
     /// The power menu opened, closed or changed its buttons, so something
     /// new is under the pointer. Its buttons vanish without reporting hover
     /// lost, so forget them; and don't dwell-click whatever appeared under
@@ -245,7 +281,7 @@ impl KeyboardView {
             Target::Power(action) => {
                 self.activity(cx);
                 if let Some(action) = self.power.choose(action) {
-                    run_power_action(action);
+                    self.run_power_action(action, cx);
                 }
                 self.power_menu_changed();
                 cx.notify();
@@ -743,21 +779,6 @@ impl KeyboardView {
             .child(div().flex().gap(px(10.)).children(actions))
             // Cancel on a row of its own, away from Shut Down.
             .child(button(Target::PowerCancel, "Cancel", self, cx))
-    }
-}
-
-/// Carries out a power action. With `LOSK_POWER_DRY_RUN` set it only logs
-/// the command, which keeps testing from powering the machine off.
-fn run_power_action(action: PowerAction) {
-    let (program, args) = action.command();
-    if std::env::var_os("LOSK_POWER_DRY_RUN").is_some() {
-        log::info!("dry run: {program} {}", args.join(" "));
-        return;
-    }
-    match std::process::Command::new(program).args(args).spawn() {
-        // Reap the child so it does not linger as a zombie.
-        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(err) => log::error!("could not run {program}: {err}"),
     }
 }
 
