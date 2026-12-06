@@ -669,7 +669,13 @@ impl KeyboardView {
     /// Completions for the word being typed, between the close and Dwell
     /// buttons.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let buttons = self.suggestions.iter().enumerate().map(|(i, word)| {
+        // Typing stays out of reach while the power menu covers the keys.
+        let shown = if self.power.is_open() {
+            &[][..]
+        } else {
+            &self.suggestions[..]
+        };
+        let buttons = shown.iter().enumerate().map(|(i, word)| {
             let target = Target::Suggestion(i);
             div()
                 .id(("suggestion", i))
