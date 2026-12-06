@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::KeyCode;
 use crate::key::{Key, KeyAction, Modifier, Side};
+use crate::suggest::TextEffect;
 
 /// The state of a sticky modifier.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -207,6 +208,38 @@ impl KeyboardState {
             KeyCode::DOWN => KeyCode::PAGEDOWN,
             KeyCode::BACKSPACE => KeyCode::DELETE,
             other => other,
+        }
+    }
+
+    /// What pressing `key` now would do to the text being typed. Call it
+    /// before [`press`](Self::press), which uses up latched modifiers.
+    pub fn text_effect(&self, key: &Key) -> TextEffect {
+        let shortcut = [Modifier::Control, Modifier::Option, Modifier::Command]
+            .into_iter()
+            .any(|m| self.active(m));
+        match key.action {
+            _ if shortcut => TextEffect::Reset,
+            KeyAction::Char { base, shifted, .. } => {
+                let letter = base.chars().all(char::is_alphabetic);
+                let upper = if letter {
+                    self.active(Modifier::Shift) != self.caps_lock
+                } else {
+                    self.active(Modifier::Shift)
+                };
+                let text = if upper { shifted } else { base };
+                text.chars()
+                    .next()
+                    .map_or(TextEffect::None, TextEffect::Char)
+            }
+            KeyAction::Named { code, .. } => match self.fn_translate(code) {
+                KeyCode::SPACE | KeyCode::ENTER | KeyCode::TAB => TextEffect::WordBreak,
+                KeyCode::BACKSPACE => TextEffect::Backspace,
+                _ => TextEffect::Reset,
+            },
+            KeyAction::Modifier(..)
+            | KeyAction::CapsLock
+            | KeyAction::Function { .. }
+            | KeyAction::Power => TextEffect::None,
         }
     }
 
@@ -442,6 +475,31 @@ mod tests {
         let a = layout.key("a").unwrap();
         assert_eq!(s.press(a).len(), 1);
         assert!(s.press(a).is_empty());
+    }
+
+    #[test]
+    fn text_effects_follow_modifiers() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        assert_eq!(effect(&s, "a"), TextEffect::Char('a'));
+        assert_eq!(effect(&s, "1"), TextEffect::Char('1'));
+        assert_eq!(effect(&s, "space"), TextEffect::WordBreak);
+        assert_eq!(effect(&s, "delete"), TextEffect::Backspace);
+        assert_eq!(effect(&s, "left"), TextEffect::Reset);
+        assert_eq!(effect(&s, "lshift"), TextEffect::None);
+        tap(&mut s, &layout, "lshift");
+        assert_eq!(effect(&s, "a"), TextEffect::Char('A'));
+        assert_eq!(effect(&s, "1"), TextEffect::Char('!'));
+        tap(&mut s, &layout, "a");
+        tap(&mut s, &layout, "capslock");
+        assert_eq!(effect(&s, "a"), TextEffect::Char('A'));
+        tap(&mut s, &layout, "fn");
+        // fn + delete is forward delete: the cursor's word is unknown.
+        assert_eq!(effect(&s, "delete"), TextEffect::Reset);
+        tap(&mut s, &layout, "left");
+        tap(&mut s, &layout, "lcommand");
+        assert_eq!(effect(&s, "a"), TextEffect::Reset);
     }
 
     #[test]
