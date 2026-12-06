@@ -106,7 +106,7 @@ impl Suggester {
                 .filter(|word| word.starts_with(&prefix) && *word != prefix),
         );
         for word in candidates {
-            let word = match_case(word, &self.current);
+            let word = self.complete(word, &prefix);
             if !out.contains(&word) {
                 out.push(word);
             }
@@ -117,11 +117,32 @@ impl Suggester {
         out
     }
 
+    /// `word` (which starts with the lowercased `prefix`) as it would read
+    /// after completing what was typed: the typed text exactly as typed,
+    /// then the rest of the word, in capitals if the user is typing in
+    /// capitals. Built from the typed text, so the shown word is exactly
+    /// what accepting it leaves in the app.
+    fn complete(&self, word: &str, prefix: &str) -> String {
+        let rest = word.strip_prefix(prefix).unwrap_or_default();
+        let letters: Vec<char> = self.current.chars().filter(|c| c.is_alphabetic()).collect();
+        if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
+            self.current.clone() + &rest.to_uppercase()
+        } else {
+            self.current.clone() + rest
+        }
+    }
+
     /// Accepts a suggestion. Returns the text to type to complete it,
     /// including the trailing space.
     pub fn accept(&mut self, suggestion: &str) -> String {
-        let typed = self.current.chars().count();
-        let rest: String = suggestion.chars().skip(typed).collect();
+        let rest = match suggestion.strip_prefix(&self.current) {
+            Some(rest) => rest.to_owned(),
+            // Not one of ours: skip as many characters as were typed.
+            None => suggestion
+                .chars()
+                .skip(self.current.chars().count())
+                .collect(),
+        };
         self.current = suggestion.to_owned();
         self.finish_word();
         rest + " "
@@ -130,23 +151,6 @@ impl Suggester {
 
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '\''
-}
-
-/// Writes `word` in the case of the typed `prefix`: "Hel" → "Hello",
-/// "HEL" → "HELLO".
-fn match_case(word: &str, prefix: &str) -> String {
-    let letters: Vec<char> = prefix.chars().filter(|c| c.is_alphabetic()).collect();
-    if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
-        return word.to_uppercase();
-    }
-    if letters.first().is_some_and(|c| c.is_uppercase()) {
-        let mut chars = word.chars();
-        return chars
-            .next()
-            .map(|first| first.to_uppercase().chain(chars).collect())
-            .unwrap_or_default();
-    }
-    word.to_owned()
 }
 
 #[cfg(test)]
@@ -191,6 +195,29 @@ mod tests {
         let mut s = Suggester::new();
         typed(&mut s, "WH");
         assert_eq!(s.suggestions(1), vec!["WHAT"]);
+    }
+
+    #[test]
+    fn suggestions_start_with_exactly_what_was_typed() {
+        let mut s = Suggester::new();
+        typed(&mut s, "T");
+        assert_eq!(s.suggestions(1), vec!["The"]);
+        // Odd casing is kept rather than "corrected" on screen only.
+        let mut s = Suggester::new();
+        typed(&mut s, "tH");
+        assert_eq!(s.suggestions(1), vec!["tHe"]);
+        assert_eq!(s.accept("tHe"), "e ");
+    }
+
+    #[test]
+    fn case_changes_that_change_length_complete_correctly() {
+        let mut s = Suggester::new();
+        // "İ" lowercases to two chars, i + combining dot, so the typed
+        // prefix is shorter than its lowercase form.
+        typed(&mut s, "İstanbul ");
+        typed(&mut s, "İs");
+        assert_eq!(s.suggestions(1), vec!["İstanbul"]);
+        assert_eq!(s.accept("İstanbul"), "tanbul ");
     }
 
     #[test]
