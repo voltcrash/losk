@@ -6,10 +6,11 @@ use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
     Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
 };
+use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
-    Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyFace, KeyboardState, Layout,
-    ModState, Output,
+    Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyEvent, KeyFace, KeyboardState,
+    Layout, ModState, Output, Suggester, TextEffect,
 };
 
 use losk_inject::Injector;
@@ -32,7 +33,13 @@ pub struct KeyboardView {
     fade: Fade,
     /// Wakes the view when the fade opacity next changes.
     fade_task: Option<Task<()>>,
+    suggester: Suggester,
+    /// The suggestions on screen, so a click picks the word it showed.
+    suggestions: Vec<String>,
 }
+
+/// How many typing suggestions the toolbar shows.
+const SUGGESTIONS: usize = 3;
 
 /// Something on the panel that can be clicked by dwelling on it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -40,6 +47,7 @@ enum Target {
     Key(&'static str),
     Close,
     DwellToggle,
+    Suggestion(usize),
 }
 
 /// How often a pending dwell click is checked and its progress redrawn.
@@ -66,6 +74,8 @@ impl KeyboardView {
             pointer: Point::default(),
             fade: Fade::new(FadeConfig::default(), Instant::now()),
             fade_task: None,
+            suggester: Suggester::new(),
+            suggestions: Vec::new(),
         }
     }
 
@@ -215,7 +225,44 @@ impl KeyboardView {
             }
             Target::Close => Losk::hide(cx),
             Target::DwellToggle => self.toggle_dwell(cx),
+            Target::Suggestion(i) => self.accept_suggestion(i, cx),
         }
+    }
+
+    fn edit_text(&mut self, effect: TextEffect) {
+        self.suggester.apply(effect);
+        self.suggestions = self.suggester.suggestions(SUGGESTIONS);
+    }
+
+    /// Types the rest of the `i`th suggestion and a space.
+    fn accept_suggestion(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.activity(cx);
+        let Some(word) = self.suggestions.get(i).cloned() else {
+            return;
+        };
+        let rest = self.suggester.accept(&word);
+        self.suggestions.clear();
+        let mut out = Vec::new();
+        for c in rest.chars() {
+            let Some((code, mut shift)) = self.layout.key_for_char(c) else {
+                log::warn!("no key types {c:?}");
+                continue;
+            };
+            // With caps lock on, shift gives lowercase letters.
+            if c.is_alphabetic() && self.state.caps_lock() {
+                shift = !shift;
+            }
+            if shift {
+                out.push(Output::Key(KeyEvent::down(KeyCode::LEFTSHIFT)));
+            }
+            out.push(Output::Key(KeyEvent::down(code)));
+            out.push(Output::Key(KeyEvent::up(code)));
+            if shift {
+                out.push(Output::Key(KeyEvent::up(KeyCode::LEFTSHIFT)));
+            }
+        }
+        self.emit(out);
+        cx.notify();
     }
 
     /// How far along a dwell click on `target` is, if one is pending.
@@ -250,6 +297,8 @@ impl KeyboardView {
     fn press(&mut self, id: &'static str, cx: &mut Context<Self>) {
         self.activity(cx);
         if let Some(key) = self.find(id) {
+            let effect = self.state.text_effect(&key);
+            self.edit_text(effect);
             let out = self.state.press(&key);
             self.emit(out);
             if self.dwell_enabled() {
@@ -277,6 +326,8 @@ impl KeyboardView {
         self.fade_task = None;
         self.hovered = None;
         self.dwell.pointer_left();
+        // The user is going elsewhere; the cursor may not stay put.
+        self.edit_text(TextEffect::Reset);
         let out = self.state.release_all();
         if !out.is_empty() {
             self.emit(out);
@@ -530,7 +581,45 @@ impl KeyboardView {
             .justify_between()
             .px(theme::GAP / 2.)
             .child(close)
+            .child(self.render_suggestions(cx))
             .child(dwell)
+    }
+}
+
+impl KeyboardView {
+    /// Completions for the word being typed, between the close and Dwell
+    /// buttons.
+    fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let buttons = self.suggestions.iter().enumerate().map(|(i, word)| {
+            let target = Target::Suggestion(i);
+            div()
+                .id(("suggestion", i))
+                .relative()
+                .h(px(20.))
+                .min_w(px(64.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .overflow_hidden()
+                .bg(theme::key())
+                .hover(|s| s.bg(theme::key_hover()))
+                .text_size(px(12.))
+                .text_color(theme::text())
+                .child(word.clone())
+                .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                    this.set_hovered(target, *hovered, window.mouse_position(), cx)
+                }))
+                .children(self.dwell_progress(target).map(dwell_fill))
+        });
+        div()
+            .flex_1()
+            .flex()
+            .justify_center()
+            .gap(px(6.))
+            .children(buttons)
     }
 }
 
