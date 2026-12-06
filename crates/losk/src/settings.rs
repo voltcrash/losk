@@ -101,15 +101,20 @@ impl Settings {
     }
 
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
+        // A bare file name has an empty parent: the current directory.
+        if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
         // Write a sibling file and rename it so a crash never leaves a
         // half-written config.
         let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        let written = std::fs::write(&tmp, toml::to_string_pretty(self)?)
+            .and_then(|()| std::fs::rename(&tmp, path));
+        if written.is_err() {
+            // Don't leave the sibling behind; the original error matters.
+            let _ = std::fs::remove_file(&tmp);
+        }
+        Ok(written?)
     }
 }
 
@@ -140,6 +145,16 @@ mod tests {
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory where the config file should be can't be replaced.
+        let path = dir.path().join("config.toml");
+        std::fs::create_dir(&path).unwrap();
+        assert!(Settings::default().save(&path).is_err());
+        assert!(!dir.path().join("config.toml.tmp").exists());
     }
 
     #[test]
