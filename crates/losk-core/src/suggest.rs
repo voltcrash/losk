@@ -270,6 +270,12 @@ mod tests {
         assert!(s.dictionary.len() > 1000);
         // One-letter words are never suggested: they are already typed.
         assert!(s.dictionary.iter().all(|w| w.chars().count() >= 2));
+        // Lookups compare against the lowercased typed text.
+        assert!(
+            s.dictionary
+                .iter()
+                .all(|w| !w.chars().any(char::is_uppercase))
+        );
         // Duplicates would only be filtered out at startup.
         assert_eq!(s.dictionary.len(), WORDS.split_whitespace().count());
     }
