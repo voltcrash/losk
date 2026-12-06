@@ -60,6 +60,7 @@ enum Target {
     Power(PowerAction),
     PowerCancel,
     OptionsToggle,
+    OptionsDone,
     Setting(Setting),
 }
 
@@ -397,6 +398,12 @@ impl KeyboardView {
                 self.activity(cx);
                 self.options_open = !self.options_open;
                 self.power.cancel();
+                self.menu_changed();
+                cx.notify();
+            }
+            Target::OptionsDone => {
+                self.activity(cx);
+                self.options_open = false;
                 self.menu_changed();
                 cx.notify();
             }
@@ -992,7 +999,7 @@ impl KeyboardView {
         self.menu_overlay(cx)
             .gap(px(10.))
             .child(div().flex().flex_col().gap(px(10.)).children(rows))
-            .child(self.menu_button(Target::OptionsToggle, "Done".into(), false, cx))
+            .child(self.menu_button(Target::OptionsDone, "Done".into(), false, cx))
     }
 
     /// A small icon-and-text button in the toolbar.
