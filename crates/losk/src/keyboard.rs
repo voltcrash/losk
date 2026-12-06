@@ -9,6 +9,7 @@ use losk_core::{Cell, Key, KeyAction, KeyFace, KeyboardState, Layout, ModState, 
 
 use losk_inject::Injector;
 
+use crate::app::Losk;
 use crate::{assets, theme};
 
 pub struct KeyboardView {
@@ -67,6 +68,15 @@ impl KeyboardView {
                 self.emit(out);
                 cx.notify();
             }
+        }
+    }
+
+    /// Lets go of every held key.
+    pub fn release_all(&mut self, cx: &mut Context<Self>) {
+        let out = self.state.release_all();
+        if !out.is_empty() {
+            self.emit(out);
+            cx.notify();
         }
     }
 
@@ -250,7 +260,7 @@ impl KeyboardView {
         .into_any_element()
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(&self) -> impl IntoElement {
         div()
             .h(theme::TOOLBAR_HEIGHT)
             .flex()
@@ -263,12 +273,8 @@ impl KeyboardView {
                     .size(px(12.))
                     .rounded_full()
                     .bg(theme::close_button())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        // Never leave a key stuck down in the focused app.
-                        let out = this.state.release_all();
-                        this.emit(out);
-                        cx.quit();
-                    })),
+                    // Hiding releases held keys; see `Losk::hide`.
+                    .on_click(|_, _, cx| Losk::hide(cx)),
             )
     }
 }
@@ -309,7 +315,7 @@ impl Render for KeyboardView {
             .border_1()
             .border_color(theme::panel_border())
             .rounded(theme::PANEL_RADIUS)
-            .child(self.render_toolbar(cx))
+            .child(self.render_toolbar())
             .children(rows)
     }
 }
