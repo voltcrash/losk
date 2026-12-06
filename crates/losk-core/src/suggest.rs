@@ -265,9 +265,12 @@ mod tests {
     }
 
     #[test]
-    fn the_word_list_has_no_empty_entries() {
+    fn the_word_list_is_clean() {
         let s = Suggester::new();
         assert!(s.dictionary.len() > 1000);
-        assert!(s.dictionary.iter().all(|w| !w.is_empty()));
+        // One-letter words are never suggested: they are already typed.
+        assert!(s.dictionary.iter().all(|w| w.chars().count() >= 2));
+        // Duplicates would only be filtered out at startup.
+        assert_eq!(s.dictionary.len(), WORDS.split_whitespace().count());
     }
 }
