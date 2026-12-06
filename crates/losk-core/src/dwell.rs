@@ -72,6 +72,18 @@ impl<T: Clone + PartialEq> Dwell<T> {
         });
     }
 
+    /// Records that the target under the pointer was just clicked by other
+    /// means (a real click, or toggling dwell itself), so resting there does
+    /// not click it again until the pointer moves away.
+    pub fn mark_clicked(&mut self, position: (f32, f32), target: Option<T>, now: Instant) {
+        self.rest = target.map(|target| Rest {
+            target,
+            origin: position,
+            since: now,
+            fired: true,
+        });
+    }
+
     /// The pointer left every target.
     pub fn pointer_left(&mut self) {
         self.rest = None;
@@ -123,6 +135,19 @@ mod tests {
         assert_eq!(d.tick(t0 + 1000 * MS), Some("a"));
         assert_eq!(d.tick(t0 + 5000 * MS), None);
         assert!(!d.is_pending());
+    }
+
+    #[test]
+    fn marked_target_waits_for_the_pointer_to_move() {
+        let t0 = Instant::now();
+        let mut d = dwell();
+        d.mark_clicked((10., 10.), Some("a"), t0);
+        assert!(!d.is_pending());
+        d.pointer_moved((12., 10.), Some("a"), t0 + 100 * MS);
+        assert_eq!(d.tick(t0 + 5000 * MS), None);
+        // Moving away and back re-arms it.
+        d.pointer_moved((30., 10.), Some("a"), t0 + 5100 * MS);
+        assert_eq!(d.tick(t0 + 6100 * MS), Some("a"));
     }
 
     #[test]
