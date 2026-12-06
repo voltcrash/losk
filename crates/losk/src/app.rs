@@ -75,16 +75,24 @@ impl Losk {
 
     pub fn hide(cx: &mut App) {
         let this = cx.global_mut::<Losk>();
-        let Panel::Shown(handle) = std::mem::replace(&mut this.panel, Panel::Hidden) else {
+        let Panel::Shown(handle) = this.panel else {
             return;
         };
+        this.panel = Panel::Hidden;
         let keyboard = this.keyboard.clone();
-        // Never leave a key stuck down in the focused app.
-        keyboard.update(cx, |keyboard, cx| keyboard.release_all(cx));
-        handle
-            .update(cx, |_, window, _| window.remove_window())
-            .ok();
-        log::info!("keyboard hidden");
+        // Hiding is usually triggered from inside the panel (its close
+        // button, a dwell click), while gpui is updating the keyboard view
+        // and has taken the window out for event dispatch. Doing the work
+        // there would re-enter the view or miss the window, so wait until
+        // the current update is done.
+        cx.defer(move |cx| {
+            // Never leave a key stuck down in the focused app.
+            keyboard.update(cx, |keyboard, cx| keyboard.release_all(cx));
+            if let Err(err) = handle.update(cx, |_, window, _| window.remove_window()) {
+                log::error!("could not close the keyboard window: {err:#}");
+            }
+            log::info!("keyboard hidden");
+        });
     }
 }
 
