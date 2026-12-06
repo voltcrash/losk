@@ -10,7 +10,7 @@ use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
 use losk_core::{
     Cell, Dwell, DwellConfig, Fade, FadeConfig, Key, KeyAction, KeyEvent, KeyFace, KeyboardState,
-    Layout, ModState, Output, Suggester, TextEffect,
+    Layout, ModState, Output, PowerAction, PowerMenu, Suggester, TextEffect,
 };
 
 use losk_inject::Injector;
@@ -36,6 +36,8 @@ pub struct KeyboardView {
     suggester: Suggester,
     /// The suggestions on screen, so a click picks the word it showed.
     suggestions: Vec<String>,
+    /// The power key's menu, drawn over the keys while open.
+    power: PowerMenu,
 }
 
 /// How many typing suggestions the toolbar shows.
@@ -48,6 +50,8 @@ enum Target {
     Close,
     DwellToggle,
     Suggestion(usize),
+    Power(PowerAction),
+    PowerCancel,
 }
 
 /// How often a pending dwell click is checked and its progress redrawn.
@@ -76,6 +80,7 @@ impl KeyboardView {
             fade_task: None,
             suggester: Suggester::new(),
             suggestions: Vec::new(),
+            power: PowerMenu::Closed,
         }
     }
 
@@ -129,6 +134,7 @@ impl KeyboardView {
     fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
         self.activity(cx);
         self.dwell_enabled = !self.dwell_enabled;
+        log::debug!("dwell {}", if self.dwell_enabled { "on" } else { "off" });
         if self.dwell_enabled {
             // The pointer is on the Dwell button that was just clicked; don't
             // let resting there click it straight back off.
@@ -163,6 +169,53 @@ impl KeyboardView {
             }
         })
         .detach();
+    }
+
+    /// Carries out a power action. With `LOSK_POWER_DRY_RUN` set it only
+    /// logs the command, which keeps testing from powering the machine off.
+    fn run_power_action(&mut self, action: PowerAction, cx: &mut Context<Self>) {
+        // Nothing may stay held down across a lock or sleep, and the text
+        // around the cursor is anyone's guess afterwards.
+        let out = self.state.release_all();
+        self.emit(out);
+        self.edit_text(TextEffect::Reset);
+
+        let (program, args) = action.command();
+        if losk_core::power::dry_run(std::env::var_os("LOSK_POWER_DRY_RUN").as_deref()) {
+            log::info!("dry run: {program} {}", args.join(" "));
+            return;
+        }
+        // Off the UI thread: systemctl can wait on polkit or inhibitors.
+        cx.background_executor()
+            .spawn(async move {
+                let output = std::process::Command::new(program)
+                    .args(args)
+                    // Never let it prompt on the terminal losk started from.
+                    .stdin(std::process::Stdio::null())
+                    .output();
+                match output {
+                    Ok(output) if output.status.success() => {}
+                    Ok(output) => log::error!(
+                        "{program} {} failed ({}): {}",
+                        args.join(" "),
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                    Err(err) => log::error!("could not run {program}: {err}"),
+                }
+            })
+            .detach();
+    }
+
+    /// The power menu opened, closed or changed its buttons, so something
+    /// new is under the pointer. Its buttons vanish without reporting hover
+    /// lost, so forget them; and don't dwell-click whatever appeared under
+    /// the still pointer (a key under Cancel, Shut Down's confirm button)
+    /// until the pointer moves.
+    fn power_menu_changed(&mut self) {
+        self.hovered = None;
+        self.dwell
+            .pause_at((f32::from(self.pointer.x), f32::from(self.pointer.y)));
     }
 
     /// Treats `target` as just clicked, so a dwell doesn't click it a second
@@ -218,6 +271,7 @@ impl KeyboardView {
 
     /// A full click on a target, as made by dwelling on it.
     fn click(&mut self, target: Target, cx: &mut Context<Self>) {
+        log::debug!("click {target:?}");
         match target {
             Target::Key(id) => {
                 self.press(id, cx);
@@ -226,6 +280,20 @@ impl KeyboardView {
             Target::Close => Losk::hide(cx),
             Target::DwellToggle => self.toggle_dwell(cx),
             Target::Suggestion(i) => self.accept_suggestion(i, cx),
+            Target::Power(action) => {
+                self.activity(cx);
+                if let Some(action) = self.power.choose(action) {
+                    self.run_power_action(action, cx);
+                }
+                self.power_menu_changed();
+                cx.notify();
+            }
+            Target::PowerCancel => {
+                self.activity(cx);
+                self.power.cancel();
+                self.power_menu_changed();
+                cx.notify();
+            }
         }
     }
 
@@ -306,10 +374,12 @@ impl KeyboardView {
             let effect = self.state.text_effect(&key);
             self.edit_text(effect);
             let out = self.state.press(&key);
-            self.emit(out);
+            // Mark first: a key that opens a menu pauses dwelling, and that
+            // pause must be the last word on what is under the pointer.
             if self.dwell_enabled() {
                 self.mark_dwell_clicked(Target::Key(id));
             }
+            self.emit(out);
             cx.notify();
         }
     }
@@ -330,6 +400,8 @@ impl KeyboardView {
     /// stops the fade timer (`activity` restarts it on the next show).
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
         self.fade_task = None;
+        // The panel comes back on the keys, not on a forgotten menu.
+        self.power.cancel();
         self.hovered = None;
         self.dwell.pointer_left();
         // The user is going elsewhere; the cursor may not stay put.
@@ -349,7 +421,10 @@ impl KeyboardView {
                         log::error!("could not send key {}: {err:#}", event.code.0);
                     }
                 }
-                Output::Power => log::info!("power key pressed"),
+                Output::Power => {
+                    self.power.toggle();
+                    self.power_menu_changed();
+                }
             }
         }
     }
@@ -598,7 +673,13 @@ impl KeyboardView {
     /// Completions for the word being typed, between the close and Dwell
     /// buttons.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let buttons = self.suggestions.iter().enumerate().map(|(i, word)| {
+        // Typing stays out of reach while the power menu covers the keys.
+        let shown = if self.power.is_open() {
+            &[][..]
+        } else {
+            &self.suggestions[..]
+        };
+        let buttons = shown.iter().enumerate().map(|(i, word)| {
             let target = Target::Suggestion(i);
             div()
                 .id(("suggestion", i))
@@ -633,6 +714,88 @@ impl KeyboardView {
             .justify_center()
             .gap(px(6.))
             .children(buttons)
+    }
+}
+
+impl KeyboardView {
+    /// The power key's menu, drawn over the keys: the actions, or a
+    /// question before restarting or shutting down.
+    fn render_power_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = |target: Target, label: &'static str, this: &Self, cx: &mut Context<Self>| {
+            // Separate ids per view: gpui keeps hover state per id, and a
+            // confirm button reusing the menu button's id under a still
+            // pointer would never report hover, so dwell could not reach it.
+            let view = match this.power {
+                PowerMenu::Confirm(_) => "confirm",
+                _ => "menu",
+            };
+            let id = match target {
+                Target::Power(action) => format!("power-{view}-{}", action.label()),
+                _ => format!("power-{view}-cancel"),
+            };
+            let (bg, hover) = match (target, this.power) {
+                // The button that actually ends the session stands out.
+                (Target::Power(_), PowerMenu::Confirm(_)) => {
+                    (theme::danger(), theme::danger_hover())
+                }
+                _ => (theme::key(), theme::key_hover()),
+            };
+            div()
+                .id(id)
+                .relative()
+                .h(px(32.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .rounded(px(7.))
+                .overflow_hidden()
+                .bg(bg)
+                .hover(move |s| s.bg(hover))
+                .text_size(px(13.))
+                .text_color(theme::text())
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                    this.set_hovered(target, *hovered, window.mouse_position(), cx)
+                }))
+                .children(this.dwell_progress(target).map(dwell_fill))
+        };
+        let (title, actions): (&str, Vec<PowerAction>) = match self.power {
+            PowerMenu::Confirm(action) => (action.question(), vec![action]),
+            _ => (
+                "What do you want your computer to do?",
+                PowerAction::ALL.to_vec(),
+            ),
+        };
+        let actions: Vec<_> = actions
+            .into_iter()
+            .map(|action| button(Target::Power(action), action.label(), self, cx))
+            .collect();
+
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(14.))
+            .rounded(theme::KEY_RADIUS)
+            .bg(theme::overlay())
+            // Keep clicks and hovers from reaching the keys underneath.
+            .occlude()
+            // Occluding also hides the pointer from the panel's own move
+            // handler, which dwell drift and fade activity rely on.
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .text_color(theme::text())
+                    .child(title),
+            )
+            .child(div().flex().gap(px(10.)).children(actions))
+            // Cancel on a row of its own, away from Shut Down.
+            .child(button(Target::PowerCancel, "Cancel", self, cx))
     }
 }
 
@@ -687,7 +850,16 @@ impl Render for KeyboardView {
             .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_toolbar(cx))
-            .children(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .children(rows)
+                    .when(self.power.is_open(), |keys| {
+                        keys.child(self.render_power_menu(cx))
+                    }),
+            )
     }
 }
 

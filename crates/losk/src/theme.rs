@@ -63,3 +63,17 @@ pub fn close_button() -> Rgba {
 pub fn dwell_fill() -> Rgba {
     rgba(0xffffff40)
 }
+
+/// Background of menus drawn over the keys.
+pub fn overlay() -> Rgba {
+    rgb(0x1e1e20)
+}
+
+/// A button that carries out something drastic, like shutting down.
+pub fn danger() -> Rgba {
+    rgb(0xa8322d)
+}
+
+pub fn danger_hover() -> Rgba {
+    rgb(0xc03a34)
+}
