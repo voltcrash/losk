@@ -110,6 +110,7 @@ impl KeyboardView {
     }
 
     fn toggle_dwell(&mut self, cx: &mut Context<Self>) {
+        self.activity(cx);
         self.dwell_enabled = !self.dwell_enabled;
         if self.dwell_enabled {
             // The pointer is on the Dwell button that was just clicked; don't
@@ -255,6 +256,7 @@ impl KeyboardView {
         if let Some(key) = self.find(id) {
             let out = self.state.release(&key);
             if !out.is_empty() {
+                self.activity(cx);
                 self.emit(out);
                 cx.notify();
             }
