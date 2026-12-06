@@ -66,6 +66,20 @@ impl Layout {
             .flat_map(Cell::keys)
     }
 
+    /// The key that types `c`, and whether it needs shift.
+    pub fn key_for_char(&self, c: char) -> Option<(KeyCode, bool)> {
+        if c == ' ' {
+            return Some((KeyCode::SPACE, false));
+        }
+        let mut buf = [0; 4];
+        let c = &*c.encode_utf8(&mut buf);
+        self.keys().find_map(|key| match key.action {
+            KeyAction::Char { code, base, .. } if base == c => Some((code, false)),
+            KeyAction::Char { code, shifted, .. } if shifted == c => Some((code, true)),
+            _ => None,
+        })
+    }
+
     /// The US ANSI layout of the macOS Accessibility Keyboard.
     pub fn mac_us() -> Self {
         Self {
@@ -281,6 +295,19 @@ mod tests {
         for id in ["esc", "f12", "power", "fn", "rcommand", "up", "down"] {
             assert!(layout.key(id).is_some(), "missing {id}");
         }
+    }
+
+    #[test]
+    fn finds_the_key_for_a_character() {
+        let layout = Layout::mac_us();
+        assert_eq!(layout.key_for_char('a'), Some((KeyCode::A, false)));
+        assert_eq!(layout.key_for_char('A'), Some((KeyCode::A, true)));
+        assert_eq!(
+            layout.key_for_char('\''),
+            Some((KeyCode::APOSTROPHE, false))
+        );
+        assert_eq!(layout.key_for_char(' '), Some((KeyCode::SPACE, false)));
+        assert_eq!(layout.key_for_char('é'), None);
     }
 
     #[test]
