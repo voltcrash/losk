@@ -171,6 +171,9 @@ impl KeyboardView {
         if let Some(key) = self.find(id) {
             let out = self.state.press(&key);
             self.emit(out);
+            if self.dwell_enabled() {
+                self.mark_dwell_clicked();
+            }
             cx.notify();
         }
     }
