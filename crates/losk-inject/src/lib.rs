@@ -11,7 +11,7 @@
 //! events, so losk runs the keymap through xkbcommon itself and sends the
 //! resulting modifier masks alongside the keys.
 
-use std::io::Write as _;
+use std::io::{Seek as _, Write as _};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::time::Instant;
@@ -132,7 +132,7 @@ impl VirtualKeyboard {
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         queue.roundtrip(&mut state)?;
         if state.keymap.is_none() {
-            log::info!("the seat has no keyboard; using the default keymap");
+            log::info!("no keymap from the seat; using the default keymap");
             state.keymap = Some(default_keymap()?);
         }
 
@@ -179,6 +179,9 @@ impl VirtualKeyboard {
         let mut file = tempfile::tempfile().context("could not create a keymap file")?;
         file.write_all(text)?;
         file.write_all(&[0])?;
+        // Compositors mmap the keymap, but one that read() it would start at
+        // the offset we leave.
+        file.rewind()?;
         let size = u32::try_from(text.len() + 1).context("keymap too large")?;
         self.keyboard
             .keymap(wl_keyboard::KeymapFormat::XkbV1.into(), file.as_fd(), size);
