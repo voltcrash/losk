@@ -530,6 +530,7 @@ impl KeyboardView {
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let close = div()
             .id("close")
+            .flex_shrink_0()
             .relative()
             .size(px(12.))
             .rounded_full()
@@ -544,6 +545,7 @@ impl KeyboardView {
         let dwell_on = self.dwell_enabled();
         let dwell = div()
             .id("dwell")
+            .flex_shrink_0()
             .relative()
             .h(px(20.))
             .px(px(6.))
@@ -620,8 +622,13 @@ impl KeyboardView {
                 }))
                 .children(self.dwell_progress(target).map(dwell_fill))
         });
+        // Learned words can be long: shrink and clip them rather than push
+        // the close and Dwell buttons off the toolbar.
         div()
             .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .px(px(8.))
             .flex()
             .justify_center()
             .gap(px(6.))
