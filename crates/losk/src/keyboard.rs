@@ -185,8 +185,11 @@ impl KeyboardView {
         }
     }
 
-    /// Lets go of every held key.
+    /// Called when the panel hides: lets go of every held key and forgets
+    /// the pointer, so a stale dwell can't fire when the panel comes back.
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
+        self.hovered = None;
+        self.dwell.pointer_left();
         let out = self.state.release_all();
         if !out.is_empty() {
             self.emit(out);
