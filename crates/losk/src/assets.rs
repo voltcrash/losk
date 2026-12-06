@@ -28,6 +28,7 @@ icons!(
     "volume-up",
     "power",
     "dwell",
+    "options",
 );
 
 pub struct Assets;
@@ -96,5 +97,6 @@ mod tests {
         }
         assert!(Assets.load(POWER_ICON).unwrap().is_some());
         assert!(Assets.load(DWELL_ICON).unwrap().is_some());
+        assert!(Assets.load("icons/options.svg").unwrap().is_some());
     }
 }
