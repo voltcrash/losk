@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::KeyCode;
-use crate::key::{Key, KeyAction, Modifier, Side};
+use crate::key::{Key, KeyAction, Modifier, Side, SystemControl};
 use crate::suggest::TextEffect;
 
 /// The state of a sticky modifier.
@@ -218,6 +218,8 @@ impl KeyboardState {
             .into_iter()
             .any(|m| self.active(m));
         match key.action {
+            // These type nothing, with or without Command and friends.
+            KeyAction::Modifier(..) | KeyAction::CapsLock | KeyAction::Power => TextEffect::None,
             _ if shortcut => TextEffect::Reset,
             KeyAction::Char { base, shifted, .. } => {
                 let letter = base.chars().all(char::is_alphabetic);
@@ -236,10 +238,19 @@ impl KeyboardState {
                 KeyCode::BACKSPACE => TextEffect::Backspace,
                 _ => TextEffect::Reset,
             },
-            KeyAction::Modifier(..)
-            | KeyAction::CapsLock
-            | KeyAction::Function { .. }
-            | KeyAction::Power => TextEffect::None,
+            // F1–F12 (with fn) can do anything in the focused app, and
+            // Mission Control and Launchpad can move focus elsewhere.
+            KeyAction::Function { control, .. }
+                if self.active(Modifier::Fn)
+                    || matches!(
+                        control,
+                        SystemControl::MissionControl | SystemControl::Launchpad
+                    ) =>
+            {
+                TextEffect::Reset
+            }
+            // Brightness, media and volume keys.
+            KeyAction::Function { .. } => TextEffect::None,
         }
     }
 
@@ -500,6 +511,33 @@ mod tests {
         tap(&mut s, &layout, "left");
         tap(&mut s, &layout, "lcommand");
         assert_eq!(effect(&s, "a"), TextEffect::Reset);
+    }
+
+    #[test]
+    fn modifiers_never_touch_the_text() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        tap(&mut s, &layout, "lcommand");
+        // Changing modifiers while Command is latched types nothing.
+        for id in [
+            "lcommand", "lshift", "loption", "lcontrol", "fn", "capslock", "power",
+        ] {
+            assert_eq!(effect(&s, id), TextEffect::None, "{id}");
+        }
+        assert_eq!(effect(&s, "space"), TextEffect::Reset);
+    }
+
+    #[test]
+    fn function_keys_reset_only_when_they_may_act() {
+        let layout = Layout::mac_us();
+        let mut s = KeyboardState::new();
+        let effect = |s: &KeyboardState, id| s.text_effect(layout.key(id).unwrap());
+        // F1 is brightness, F3 Mission Control.
+        assert_eq!(effect(&s, "f1"), TextEffect::None);
+        assert_eq!(effect(&s, "f3"), TextEffect::Reset);
+        tap(&mut s, &layout, "fn");
+        assert_eq!(effect(&s, "f1"), TextEffect::Reset);
     }
 
     #[test]
