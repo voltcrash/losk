@@ -71,6 +71,10 @@ impl KeyboardView {
 
     /// The user did something on the panel: bring it back to full opacity
     /// and restart the inactivity timer.
+    ///
+    /// Not for config changes: `Fade::set_config` already counts as activity,
+    /// so this would see an opaque panel and neither redraw nor reschedule.
+    /// Those call `schedule_fade` and `cx.notify()` themselves.
     pub fn activity(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         let faded = self.fade.opacity(now) < 1.;
@@ -82,24 +86,27 @@ impl KeyboardView {
         // already waiting out the delay, let it wake at its old deadline
         // and wait out the rest then, rather than replacing it each time.
         if faded || self.fade_task.is_none() {
-            self.schedule_fade(cx);
+            self.schedule_fade(now, cx);
         }
     }
 
-    fn schedule_fade(&mut self, cx: &mut Context<Self>) {
-        let Some(wait) = self.fade.next_change(Instant::now()) else {
+    fn schedule_fade(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let Some(wait) = self.fade.next_change(now) else {
             self.fade_task = None;
             return;
         };
         self.fade_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |this, cx| {
+                // One clock reading for both questions, so the last frame of
+                // a fade can't be judged both "not started" and "settled".
+                let now = Instant::now();
                 // The wake may only be the end of a delay that activity
                 // has since extended; redraw only when the panel is fading.
-                if this.fade.opacity(Instant::now()) < 1. {
+                if this.fade.opacity(now) < 1. {
                     cx.notify();
                 }
-                this.schedule_fade(cx);
+                this.schedule_fade(now, cx);
             })
             .ok();
         }));
