@@ -215,8 +215,12 @@ impl VirtualKeyboard {
             // echo would arrive after the new one and replace it.
             self.queue.roundtrip(&mut self.state)?;
         }
-        if self.state.keymap_changed {
-            self.upload_keymap()?;
+        // The virtual keyboard still has a working keymap; dropping the key
+        // instead could leave a key or modifier stuck down.
+        if self.state.keymap_changed
+            && let Err(err) = self.upload_keymap()
+        {
+            log::warn!("could not update the keymap: {err:#}");
         }
         Ok(())
     }
