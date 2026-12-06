@@ -6,3 +6,5 @@
 pub mod keycode;
 
 pub use keycode::KeyCode;
+pub mod key;
+pub use key::{Key, KeyAction, Modifier, Side, SystemControl};
