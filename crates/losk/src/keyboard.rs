@@ -115,7 +115,16 @@ impl KeyboardView {
             .mark_clicked(position, Some(target), Instant::now());
     }
 
-    fn set_hovered(&mut self, target: Target, hovered: bool, cx: &mut Context<Self>) {
+    /// `position` is where the pointer is now: gpui reports hover before
+    /// the panel sees the move, so `self.pointer` may still be stale.
+    fn set_hovered(
+        &mut self,
+        target: Target,
+        hovered: bool,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pointer = position;
         if hovered {
             self.hovered = Some(target);
         } else if self.hovered == Some(target) {
@@ -337,8 +346,8 @@ impl KeyboardView {
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.release(id, cx)),
             )
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.set_hovered(Target::Key(id), *hovered, cx)
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::Key(id), *hovered, window.mouse_position(), cx)
             }));
         if let Some(progress) = self.dwell_progress(Target::Key(id)) {
             face_el = face_el.child(dwell_fill(progress));
@@ -415,8 +424,8 @@ impl KeyboardView {
             .overflow_hidden()
             .bg(theme::close_button())
             .on_click(cx.listener(|this, _, _, cx| this.click(Target::Close, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.set_hovered(Target::Close, *hovered, cx)
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::Close, *hovered, window.mouse_position(), cx)
             }))
             .children(self.dwell_progress(Target::Close).map(dwell_fill));
 
@@ -453,8 +462,8 @@ impl KeyboardView {
             )
             .child("Dwell")
             .on_click(cx.listener(|this, _, _, cx| this.click(Target::DwellToggle, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.set_hovered(Target::DwellToggle, *hovered, cx)
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_hovered(Target::DwellToggle, *hovered, window.mouse_position(), cx)
             }))
             .children(self.dwell_progress(Target::DwellToggle).map(dwell_fill));
 
