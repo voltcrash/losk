@@ -241,7 +241,13 @@ impl KeyboardView {
             return;
         };
         let rest = self.suggester.accept(&word);
+        // The buttons disappear without reporting hover lost: forget them,
+        // or a pending dwell would click a suggestion that is gone.
         self.suggestions.clear();
+        if matches!(self.hovered, Some(Target::Suggestion(_))) {
+            self.hovered = None;
+            self.dwell.pointer_left();
+        }
         let mut out = Vec::new();
         for c in rest.chars() {
             let Some((code, mut shift)) = self.layout.key_for_char(c) else {
