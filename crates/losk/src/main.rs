@@ -12,14 +12,40 @@ use losk_inject::{Injector, LogInjector, VirtualKeyboard};
 
 use crate::app::Losk;
 
+const USAGE: &str = "\
+Usage: losk [--hidden]
+
+Shows the on-screen keyboard. Push the pointer into the top-right corner of
+the screen to hide or show it.
+
+Options:
+  --hidden    Start with the keyboard hidden (useful for autostart)
+  -h, --help  Print this help
+";
+
 fn main() {
+    let mut show = true;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--hidden" => show = false,
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return;
+            }
+            other => {
+                eprintln!("losk: unknown argument {other:?}\n\n{USAGE}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("losk=info,warn"))
         .init();
 
     gpui_platform::application()
         .with_assets(assets::Assets)
-        .run(|cx: &mut App| {
-            Losk::init(injector(), true, cx);
+        .run(move |cx: &mut App| {
+            Losk::init(injector(), show, cx);
             hot_corner::open(cx);
         });
 }

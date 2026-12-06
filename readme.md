@@ -14,8 +14,21 @@ Early work. The workspace currently contains:
 - `crates/losk-core`: the platform-independent model: the Mac US layout,
   evdev key codes and the keyboard state machine (sticky modifiers, caps
   lock, the `fn` layer).
+- `crates/losk-inject`: types into the focused app through the Wayland
+  `zwp_virtual_keyboard_v1` protocol, using the seat's own keymap.
 - `crates/losk`: the gpui app. It draws the keyboard in a wlr-layer-shell
-  panel at the bottom of the screen that never takes keyboard focus.
+  panel at the bottom of the screen that never takes keyboard focus, and
+  watches the top-right hot corner.
+
+## Usage
+
+```sh
+losk            # show the keyboard
+losk --hidden   # start hidden, e.g. from your compositor's autostart
+```
+
+Push the pointer into the top-right corner of the screen to show or hide the
+keyboard. The red button in its top-left corner hides it too.
 
 ## Keyboard behaviour
 
@@ -31,8 +44,10 @@ On Linux, control is Ctrl, option is Alt and command is Super.
 
 ## Requirements
 
-A Wayland compositor with `zwlr_layer_shell_v1` (Sway, Hyprland, niri,
-KDE Plasma, river, labwc and most wlroots compositors).
+A Wayland compositor with `zwlr_layer_shell_v1` and
+`zwp_virtual_keyboard_manager_v1` (Sway, Hyprland, niri, river, labwc and
+most wlroots compositors). Without the virtual keyboard, losk only logs the
+keys it would have sent.
 
 ## Development
 
