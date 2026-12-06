@@ -1,0 +1,4 @@
+//! Platform-independent model of the losk on-screen keyboard.
+//!
+//! Everything in this crate is pure logic with no I/O, so it can be unit
+//! tested without a compositor. The UI and injection crates build on it.
