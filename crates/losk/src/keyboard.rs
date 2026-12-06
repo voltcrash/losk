@@ -360,6 +360,8 @@ impl KeyboardView {
     /// stops the fade timer (`activity` restarts it on the next show).
     pub fn release_all(&mut self, cx: &mut Context<Self>) {
         self.fade_task = None;
+        // The panel comes back on the keys, not on a forgotten menu.
+        self.power.cancel();
         self.hovered = None;
         self.dwell.pointer_left();
         // The user is going elsewhere; the cursor may not stay put.
