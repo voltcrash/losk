@@ -313,7 +313,15 @@ impl KeyboardView {
     /// still pointer (a key under Cancel or Done, Shut Down's confirm
     /// button) until the pointer moves.
     fn menu_changed(&mut self) {
-        self.hovered = None;
+        // Toolbar buttons stay put, and gpui won't report hover on them
+        // again until the pointer leaves, so keep that hover. Anything else
+        // was just covered or uncovered.
+        if !matches!(
+            self.hovered,
+            Some(Target::Close | Target::DwellToggle | Target::OptionsToggle)
+        ) {
+            self.hovered = None;
+        }
         self.dwell
             .pause_at((f32::from(self.pointer.x), f32::from(self.pointer.y)));
     }
