@@ -2738,12 +2738,16 @@ name = "losk"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "env_logger",
  "gpui",
  "gpui_platform",
  "log",
  "losk-core",
  "losk-inject",
+ "serde",
+ "tempfile",
+ "toml 0.8.23",
 ]
 
 [[package]]
