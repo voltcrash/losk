@@ -145,11 +145,15 @@ impl VirtualKeyboard {
             epoch: Instant::now(),
         };
         this.upload_keymap()?;
-        // Announce the (empty) modifier state now. Compositors make a keyboard
-        // the seat's active one when it reports modifiers, so focused apps get
-        // its keymap before the first key rather than with it; on a seat with
-        // no other keyboard, that first key was lost otherwise.
-        this.keyboard.modifiers(0, 0, 0, 0);
+        if this.state.seat_keyboard.is_none() {
+            // Announce the (empty) modifier state now. Compositors make a
+            // keyboard the seat's active one when it reports modifiers, so
+            // focused apps get its keymap before the first key rather than
+            // with it; on a seat with no other keyboard, that first key was
+            // lost otherwise. Not on a seat that has a keyboard: there it
+            // would clear the user's Caps Lock and layout group.
+            this.keyboard.modifiers(0, 0, 0, 0);
+        }
         this.connection.flush()?;
         Ok(this)
     }
