@@ -138,6 +138,10 @@ Enable **Dwell** in the toolbar to type without pressing a mouse button:
 - Moving the pointer more than a few pixels restarts the timer; moving away and back re-arms the same key.
 - Dwell clicking works across the entire panel, including typing suggestions, the **Options** menu, the power menu, and the **Dwell** button itself.
 
+### Auto-fade after inactivity
+
+After 10 seconds without activity, the keyboard smoothly fades to 35% opacity so you can see content behind it. Move your pointer over the keyboard to bring it back to full opacity immediately. Both the idle delay and faded opacity (or disabling fade altogether) can be changed in **Options**.
+
 ### Power menu
 
 Click the **power key** in the top-right corner of the keyboard to open system power actions (powered by `systemd-logind`):
@@ -164,12 +168,6 @@ enabled = true
 delay_secs = 10
 opacity_percent = 35
 ```
-
-## Fade after inactivity
-
-After ten seconds without use the keyboard fades to 35% opacity so you can
-see what is behind it. Move the pointer over it to bring it back. Both
-numbers can be changed under Options.
 
 ## Development
 
