@@ -121,6 +121,14 @@ Modifier keys (`shift`, `control`, `option`, `command`, and `fn`) are sticky so 
 
 The key labels follow the Mac layout and map to standard Linux modifiers: **`control`** → `Ctrl`, **`option`** → `Alt`, and **`command`** → `Super`.
 
+### Typing suggestions
+
+As you type a word, up to three completions appear in the toolbar above the keys:
+
+- Click any suggestion to insert the rest of the word followed by a space.
+- Words you finish typing with `losk` are prioritized in suggestions for the rest of your session.
+- Because `losk` only observes keys typed through the on-screen keyboard, it resets the current word when you hide the panel, press an arrow key, or trigger a shortcut.
+
 ### Power menu
 
 Click the **power key** in the top-right corner of the keyboard to open system power actions (powered by `systemd-logind`):
@@ -147,14 +155,6 @@ enabled = true
 delay_secs = 10
 opacity_percent = 35
 ```
-
-## Typing suggestions
-
-While you type a word, up to three completions appear in the toolbar.
-Click one to type the rest of the word and a space. Words you finish with
-losk are suggested first next time. losk only sees what is typed through it,
-so it forgets the current word when you hide the keyboard, use an arrow
-key or a shortcut.
 
 ## Fade after inactivity
 
