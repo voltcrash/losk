@@ -59,6 +59,18 @@ sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
   libfontconfig-dev libfreetype-dev libx11-xcb-dev libvulkan-dev
 ```
 
+### 2. Build and install
+
+Clone the repository and install the `losk` binary into `~/.cargo/bin`:
+
+```sh
+git clone https://github.com/voltcrash/losk.git
+cd losk
+cargo install --path crates/losk
+```
+
+> **Tip:** Make sure `~/.cargo/bin` is in your `$PATH` (the `rustup` installer adds this automatically). If you prefer to try `losk` without installing it, run `cargo run --release -p losk` from the cloned directory.
+
 ## Usage
 
 ```sh
