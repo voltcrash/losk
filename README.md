@@ -6,6 +6,17 @@
 
 `losk` gives you a full on-screen keyboard that floats at the bottom of your screen without ever stealing focus from the app you are typing into. Whether you use a touchscreen, a tablet, a pointer-only setup, or just need a quick keyboard within reach, push your pointer into the top-right corner of the screen to bring it up or tuck it away.
 
+## Features
+
+- **Never steals focus** — floats at the bottom of your screen so every keystroke goes directly to your active app.
+- **Hot corner toggle** — push your pointer into the top-right corner of the screen to show or hide the keyboard at any time.
+- **Full keyboard with sticky modifiers** — includes a function row, `fn` layer, and tap-to-latch / double-tap-to-lock modifiers.
+- **Typing suggestions** — displays up to three word completions in the toolbar and prioritizes words you type during your session.
+- **Dwell clicking** — type completely hands-free by resting the pointer on any key or button without clicking.
+- **Auto-fade after inactivity** — dims automatically when idle so you can see windows behind it, then wakes as soon as you point at it.
+- **Built-in power menu** — lock, sleep, restart, or shut down directly from the keyboard, with confirmation before destructive actions.
+- **Works without a physical keyboard** — runs out of the box on tablets and touchscreens, and automatically matches your physical keyboard layout when one is plugged in.
+
 ## Status
 
 Early work. The workspace currently contains:
