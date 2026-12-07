@@ -200,7 +200,7 @@ You can also edit this file by hand for custom values beyond the menu presets. M
 
 ## Troubleshooting
 
-- **The keyboard opens, but clicks don't type into apps:** Your Wayland compositor may not support virtual keyboards. Run `RUST_LOG=losk=debug losk` in a terminal — if you see `keys will only be logged`, your compositor does not expose the virtual keyboard protocol.
+- **The keyboard opens, but clicks don't type into apps:** Your Wayland compositor may not support virtual keyboards. Run `losk` from a terminal and check for a `keys will only be logged` warning — the error message next to it explains why key injection could not start.
 - **Wrong keyboard layout on a tablet or touchscreen:** Set `XKB_DEFAULT_LAYOUT` before launching (for example, `XKB_DEFAULT_LAYOUT=de losk`). When a physical keyboard is plugged in, `losk` automatically switches to its layout.
 - **Power menu doesn't lock or suspend:** Power actions use `systemd-logind` (`loginctl` / `systemctl`). Run `LOSK_POWER_DRY_RUN=1 losk` to verify the commands without running them, or check terminal logs for command errors.
 - **Resetting all settings:** Delete `~/.config/losk/config.toml` and restart `losk`.
