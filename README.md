@@ -151,11 +151,20 @@ Click the **power key** in the top-right corner of the keyboard to open system p
 
 To test the power menu without triggering real system actions, launch `losk` with `LOSK_POWER_DRY_RUN=1` to log the command instead.
 
-## Options
+## Configuration
 
-The toolbar's **Options** button turns typing suggestions on or off and
-sets the fade delay, the faded opacity and the dwell time. Changes apply
-right away and are saved to `~/.config/losk/config.toml`:
+### In-app Options menu
+
+Click **Options** in the toolbar to adjust settings without editing any files. Every change takes effect immediately and is saved automatically:
+
+- **Typing suggestions:** `On` (default) or `Off`
+- **Fade after inactivity:** `Never`, `5 s`, `10 s` (default), or `30 s`
+- **Faded opacity:** `20%`, `35%` (default), or `50%`
+- **Dwell time:** `0.5 s`, `1 s` (default), `1.5 s`, or `2 s`
+
+### Configuration file
+
+Settings are stored at `~/.config/losk/config.toml` (or `$XDG_CONFIG_HOME/losk/config.toml`):
 
 ```toml
 suggestions = true
