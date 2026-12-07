@@ -182,13 +182,15 @@ opacity_percent = 35
 
 You can also edit this file by hand for custom values beyond the menu presets. Missing, partial, or invalid files safely fall back to defaults so a typo will never prevent `losk` from starting.
 
-| Key | Default | Valid range | Description |
+| Key | Default | Valid range *(clamped)* | Description |
 | --- | --- | --- | --- |
 | `suggestions` | `true` | `true` / `false` | Show typing suggestions in the toolbar. |
 | `dwell.delay_ms` | `1000` | `100`–`10000` | Milliseconds the pointer must rest before a dwell click. |
 | `fade.enabled` | `true` | `true` / `false` | Enable fading after inactivity. |
 | `fade.delay_secs` | `10` | `1`–`3600` | Seconds of inactivity before the panel starts fading. |
 | `fade.opacity_percent` | `35` | `5`–`100` | Target opacity percentage when faded. |
+
+Out-of-range numeric values are automatically clamped to the nearest limit.
 
 ### Environment variables
 
