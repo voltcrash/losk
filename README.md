@@ -39,6 +39,26 @@ No physical keyboard is required. On a tablet or touchscreen, `losk` uses US Eng
 
 </details>
 
+## Installation
+
+`losk` is currently installed by building from source. You will need the [Rust toolchain](https://rustup.rs) (stable) and a few system libraries required for Wayland, fonts, and Vulkan rendering.
+
+### 1. Install system dependencies
+
+**Fedora:**
+
+```sh
+sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
+  fontconfig-devel freetype-devel vulkan-loader-devel
+```
+
+**Debian / Ubuntu:**
+
+```sh
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libfontconfig-dev libfreetype-dev libx11-xcb-dev libvulkan-dev
+```
+
 ## Usage
 
 ```sh
@@ -108,21 +128,7 @@ including the Dwell button itself.
 
 ## Development
 
-gpui links against a few system libraries. On Fedora:
-
-```sh
-sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
-  fontconfig-devel freetype-devel vulkan-loader-devel
-```
-
-On Debian or Ubuntu:
-
-```sh
-sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libfontconfig-dev libfreetype-dev libx11-xcb-dev libvulkan-dev
-```
-
-Then:
+After installing the [system dependencies](#1-install-system-dependencies), you can run and test from the workspace root:
 
 ```sh
 cargo run -p losk
