@@ -4,10 +4,7 @@
 
 [![CI](https://github.com/voltcrash/losk/actions/workflows/ci.yml/badge.svg)](https://github.com/voltcrash/losk/actions/workflows/ci.yml)
 
-losk behaves like the macOS Accessibility Keyboard: a full keyboard with a
-function row, sticky modifiers, typing suggestions, dwell clicking and
-fade-out after inactivity. Push the pointer into the top-right corner of the
-screen (the hot corner) to show or hide it.
+`losk` gives you a full on-screen keyboard that floats at the bottom of your screen without ever stealing focus from the app you are typing into. Whether you use a touchscreen, a tablet, a pointer-only setup, or just need a quick keyboard within reach, push your pointer into the top-right corner of the screen to bring it up or tuck it away.
 
 ## Status
 
