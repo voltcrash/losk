@@ -205,14 +205,16 @@ You can also edit this file by hand for custom values beyond the menu presets. M
 
 ## Development
 
-After installing the [system dependencies](#1-install-system-dependencies), you can run and test from the workspace root:
+After installing the [system dependencies](#1-install-system-dependencies), you can run, lint, and test from the workspace root:
 
 ```sh
-cargo run -p losk
-cargo test --workspace
+cargo run -p losk                                         # run the app
+cargo fmt --all --check                                   # check formatting
+cargo clippy --workspace --all-targets -- -D warnings     # run lints
+cargo test --workspace                                    # run all tests
 ```
 
-### Project Structure
+### Project structure
 
 `losk` is written in Rust using [gpui](https://gpui.rs) and organized into three workspace crates:
 
