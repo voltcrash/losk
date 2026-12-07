@@ -6,6 +6,8 @@
 
 `losk` gives you a full on-screen keyboard that floats at the bottom of your screen without ever stealing focus from the app you are typing into. Whether you use a touchscreen, a tablet, a pointer-only setup, or just need a quick keyboard within reach, push your pointer into the top-right corner of the screen to bring it up or tuck it away.
 
+[Features](#features) · [Supported Environments](#supported-environments) · [Installation](#installation) · [Quick Start](#quick-start) · [Using losk](#using-losk) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
+
 ## Features
 
 - **Never steals focus** — floats at the bottom of your screen so every keystroke goes directly to your active app.
