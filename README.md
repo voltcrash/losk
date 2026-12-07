@@ -180,7 +180,7 @@ delay_secs = 10
 opacity_percent = 35
 ```
 
-You can also edit this file by hand for custom values beyond the menu presets. Missing, partial, or invalid files safely fall back to defaults so a typo will never prevent `losk` from starting.
+You can also edit this file by hand for custom values beyond the menu presets, then restart `losk` for changes to take effect. Missing or partial files fill in defaults, and an unparseable file is ignored (and replaced the next time you change a setting in **Options**) so a typo never prevents `losk` from starting.
 
 | Key | Default | Valid range *(clamped)* | Description |
 | --- | --- | --- | --- |
