@@ -105,17 +105,21 @@ To have `losk` ready in the background whenever you log in, add `losk --hidden` 
   spawn-at-startup "losk" "--hidden"
   ```
 
-## Keyboard behaviour
+## Using losk
 
-| Action | Result |
+### Modifiers and shortcuts
+
+Modifier keys (`shift`, `control`, `option`, `command`, and `fn`) are sticky so you can press multi-key shortcuts one click at a time:
+
+| Action | Behavior |
 | --- | --- |
-| Click a modifier once | Latched: applies to the next key, then turns off |
-| Click it again | Locked: applies until clicked a third time |
-| `fn` + function row | F1–F12 instead of brightness, media and volume |
-| `fn` + arrows | home, end, page up, page down |
-| `fn` + delete | forward delete |
+| Click a modifier once | **Latched** — applies to the next key you press, then turns off automatically. |
+| Click it a second time | **Locked** — stays active for every key press until you click it a third time. |
+| `fn` + function row | Sends **F1–F12** instead of brightness, media, and volume controls. |
+| `fn` + arrow keys | Sends **Home**, **End**, **Page Up**, and **Page Down**. |
+| `fn` + `delete` | Sends **Forward Delete**. |
 
-On Linux, control is Ctrl, option is Alt and command is Super.
+The key labels follow the Mac layout and map to standard Linux modifiers: **`control`** → `Ctrl`, **`option`** → `Alt`, and **`command`** → `Super`.
 
 The power key (top right) opens a menu to lock the screen, sleep, restart
 or shut down through systemd-logind. Lock and Sleep happen at once; Restart
