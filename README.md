@@ -196,6 +196,13 @@ You can also edit this file by hand for custom values beyond the menu presets. M
 | `LOSK_POWER_DRY_RUN` | Set to `1` or `true` to log power menu commands instead of executing them. |
 | `RUST_LOG` | Controls log verbosity (defaults to `losk=info,warn`). |
 
+## Troubleshooting
+
+- **The keyboard opens, but clicks don't type into apps:** Your Wayland compositor may not support virtual keyboards. Run `RUST_LOG=losk=debug losk` in a terminal — if you see `keys will only be logged`, your compositor does not expose the virtual keyboard protocol.
+- **Wrong keyboard layout on a tablet or touchscreen:** Set `XKB_DEFAULT_LAYOUT` before launching (for example, `XKB_DEFAULT_LAYOUT=de losk`). When a physical keyboard is plugged in, `losk` automatically switches to its layout.
+- **Power menu doesn't lock or suspend:** Power actions use `systemd-logind` (`loginctl` / `systemctl`). Run `LOSK_POWER_DRY_RUN=1 losk` to verify the commands without running them, or check terminal logs for command errors.
+- **Resetting all settings:** Delete `~/.config/losk/config.toml` and restart `losk`.
+
 ## Development
 
 After installing the [system dependencies](#1-install-system-dependencies), you can run and test from the workspace root:
