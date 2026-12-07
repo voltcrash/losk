@@ -121,10 +121,14 @@ Modifier keys (`shift`, `control`, `option`, `command`, and `fn`) are sticky so 
 
 The key labels follow the Mac layout and map to standard Linux modifiers: **`control`** → `Ctrl`, **`option`** → `Alt`, and **`command`** → `Super`.
 
-The power key (top right) opens a menu to lock the screen, sleep, restart
-or shut down through systemd-logind. Lock and Sleep happen at once; Restart
-and Shut Down ask first, since they close every app. Set
-`LOSK_POWER_DRY_RUN=1` to only log the command instead.
+### Power menu
+
+Click the **power key** in the top-right corner of the keyboard to open system power actions (powered by `systemd-logind`):
+
+- **Lock** and **Sleep** run immediately.
+- **Restart** and **Shut Down** ask for confirmation first so you don't accidentally close open apps.
+
+To test the power menu without triggering real system actions, launch `losk` with `LOSK_POWER_DRY_RUN=1` to log the command instead.
 
 ## Options
 
