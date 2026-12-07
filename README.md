@@ -17,6 +17,28 @@
 - **Built-in power menu** — lock, sleep, restart, or shut down directly from the keyboard, with confirmation before destructive actions.
 - **Works without a physical keyboard** — runs out of the box on tablets and touchscreens, and automatically matches your physical keyboard layout when one is plugged in.
 
+## Supported Environments
+
+`losk` works on Linux desktops running a **Wayland** compositor that supports overlay panels and virtual keyboards, including:
+
+- **Sway**
+- **Hyprland**
+- **niri**
+- **river**
+- **labwc**
+- Most other wlroots-based compositors
+
+> **Note:** On compositors that do not support Wayland virtual keyboards, `losk` will still open so you can try the interface, but key presses will only be logged to the terminal instead of typing into apps.
+
+No physical keyboard is required. On a tablet or touchscreen, `losk` uses US English by default (or the layout configured via `XKB_DEFAULT_LAYOUT`), and automatically switches to your physical keyboard's layout whenever one is connected.
+
+<details>
+<summary>Technical Wayland protocol requirements</summary>
+
+`losk` requires a compositor implementing `zwlr_layer_shell_v1` (for the non-focusable overlay panel and hot corner) and `zwp_virtual_keyboard_manager_v1` (for sending keystrokes to the focused app).
+
+</details>
+
 ## Usage
 
 ```sh
@@ -83,18 +105,6 @@ the pointer on a key for a second and losk clicks it. A light fill rises on
 the key as the click approaches. Moving the pointer more than a few pixels
 starts the wait again. Dwell works on everything on the keyboard panel,
 including the Dwell button itself.
-
-## Requirements
-
-A Wayland compositor with `zwlr_layer_shell_v1` and
-`zwp_virtual_keyboard_manager_v1` (Sway, Hyprland, niri, river, labwc and
-most wlroots compositors). Without the virtual keyboard, losk only logs the
-keys it would have sent.
-
-No physical keyboard is needed. On a tablet or touchscreen, losk types with
-xkbcommon's default keymap: US English, or whatever `XKB_DEFAULT_LAYOUT`
-(and the other `XKB_DEFAULT_*` variables) name. When a keyboard is plugged
-in, losk switches to its keymap.
 
 ## Development
 
