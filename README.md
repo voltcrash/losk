@@ -17,20 +17,6 @@
 - **Built-in power menu** — lock, sleep, restart, or shut down directly from the keyboard, with confirmation before destructive actions.
 - **Works without a physical keyboard** — runs out of the box on tablets and touchscreens, and automatically matches your physical keyboard layout when one is plugged in.
 
-## Status
-
-Early work. The workspace currently contains:
-
-- `crates/losk-core`: the platform-independent model: the Mac US layout,
-  evdev key codes and the keyboard state machine (sticky modifiers, caps
-  lock, the `fn` layer).
-- `crates/losk-inject`: types into the focused app through the Wayland
-  `zwp_virtual_keyboard_v1` protocol, using the seat's own keymap, or
-  xkbcommon's default keymap on a seat with no physical keyboard.
-- `crates/losk`: the gpui app. It draws the keyboard in a wlr-layer-shell
-  panel at the bottom of the screen that never takes keyboard focus, and
-  watches the top-right hot corner.
-
 ## Usage
 
 ```sh
@@ -132,3 +118,13 @@ Then:
 cargo run -p losk
 cargo test --workspace
 ```
+
+### Project Structure
+
+`losk` is written in Rust using [gpui](https://gpui.rs) and organized into three workspace crates:
+
+| Crate | Purpose |
+| --- | --- |
+| `crates/losk-core` | Platform-independent keyboard model: US Mac layout, key codes, sticky modifiers, caps lock, `fn` layer, typing suggestions, dwell clicking, auto-fade, and power menu state. |
+| `crates/losk-inject` | Key event delivery via the Wayland `zwp_virtual_keyboard_v1` protocol using the seat's keymap (or `xkbcommon`'s default keymap when no physical keyboard is present). |
+| `crates/losk` | The `gpui` desktop application: non-focusable `wlr-layer-shell` overlay panel, top-right hot corner, Options UI, and TOML configuration persistence. |
