@@ -129,6 +129,15 @@ As you type a word, up to three completions appear in the toolbar above the keys
 - Words you finish typing with `losk` are prioritized in suggestions for the rest of your session.
 - Because `losk` only observes keys typed through the on-screen keyboard, it resets the current word when you hide the panel, press an arrow key, or trigger a shortcut.
 
+### Dwell clicking (hands-free typing)
+
+Enable **Dwell** in the toolbar to type without pressing a mouse button:
+
+- Rest your pointer on any key for a moment (1 second by default) and `losk` clicks it automatically.
+- A light fill rises across the key to show progress toward the click.
+- Moving the pointer more than a few pixels restarts the timer; moving away and back re-arms the same key.
+- Dwell clicking works across the entire panel, including typing suggestions, the **Options** menu, the power menu, and the **Dwell** button itself.
+
 ### Power menu
 
 Click the **power key** in the top-right corner of the keyboard to open system power actions (powered by `systemd-logind`):
@@ -161,14 +170,6 @@ opacity_percent = 35
 After ten seconds without use the keyboard fades to 35% opacity so you can
 see what is behind it. Move the pointer over it to bring it back. Both
 numbers can be changed under Options.
-
-## Dwell
-
-Turn on **Dwell** in the toolbar to click without pressing a button: rest
-the pointer on a key for a second and losk clicks it. A light fill rises on
-the key as the click approaches. Moving the pointer more than a few pixels
-starts the wait again. Dwell works on everything on the keyboard panel,
-including the Dwell button itself.
 
 ## Development
 
