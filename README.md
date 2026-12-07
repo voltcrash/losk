@@ -88,6 +88,23 @@ losk --help     # show available command-line options
 
 Hiding the keyboard keeps `losk` running in the background so it reopens instantly from the hot corner.
 
+### Autostart with your compositor
+
+To have `losk` ready in the background whenever you log in, add `losk --hidden` to your compositor's configuration:
+
+- **Sway** (`~/.config/sway/config`):
+  ```conf
+  exec losk --hidden
+  ```
+- **Hyprland** (`~/.config/hypr/hyprland.conf`):
+  ```conf
+  exec-once = losk --hidden
+  ```
+- **niri** (`~/.config/niri/config.kdl`):
+  ```kdl
+  spawn-at-startup "losk" "--hidden"
+  ```
+
 ## Keyboard behaviour
 
 | Action | Result |
