@@ -188,6 +188,14 @@ You can also edit this file by hand for custom values beyond the menu presets. M
 | `fade.delay_secs` | `10` | `1`–`3600` | Seconds of inactivity before the panel starts fading. |
 | `fade.opacity_percent` | `35` | `5`–`100` | Target opacity percentage when faded. |
 
+### Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `XKB_DEFAULT_LAYOUT` *(and other `XKB_DEFAULT_*`)* | Keyboard layout used when no physical keyboard is connected (defaults to US English). |
+| `LOSK_POWER_DRY_RUN` | Set to `1` or `true` to log power menu commands instead of executing them. |
+| `RUST_LOG` | Controls log verbosity (defaults to `losk=info,warn`). |
+
 ## Development
 
 After installing the [system dependencies](#1-install-system-dependencies), you can run and test from the workspace root:
