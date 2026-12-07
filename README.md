@@ -43,7 +43,7 @@ No physical keyboard is required. On a tablet or touchscreen, `losk` uses US Eng
 
 ## Installation
 
-`losk` is currently installed by building from source. You will need the [Rust toolchain](https://rustup.rs) (stable) and a few system libraries required for Wayland, fonts, and Vulkan rendering.
+`losk` is currently installed by building from source. You will need the [Rust toolchain](https://rustup.rs) (stable), Git 2.30+ (this repository uses SHA-256 object IDs), and a few system libraries required for Wayland, fonts, and Vulkan rendering.
 
 ### 1. Install system dependencies
 
