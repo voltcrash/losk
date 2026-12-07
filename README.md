@@ -71,15 +71,22 @@ cargo install --path crates/losk
 
 > **Tip:** Make sure `~/.cargo/bin` is in your `$PATH` (the `rustup` installer adds this automatically). If you prefer to try `losk` without installing it, run `cargo run --release -p losk` from the cloned directory.
 
-## Usage
+## Quick Start
+
+Launch `losk` from a terminal or app launcher:
 
 ```sh
-losk            # show the keyboard
-losk --hidden   # start hidden, e.g. from your compositor's autostart
+losk            # open the keyboard immediately
+losk --hidden   # start hidden in the background (ideal for autostart)
+losk --help     # show available command-line options
 ```
 
-Push the pointer into the top-right corner of the screen to show or hide the
-keyboard. The red button in its top-left corner hides it too.
+### Showing and hiding the keyboard
+
+- **Top-right hot corner:** Push your pointer into the very top-right corner of the screen to show or hide the keyboard. Move the pointer back out and into the corner again to toggle.
+- **Close button:** Click the red button in the top-left corner of the keyboard panel to hide it.
+
+Hiding the keyboard keeps `losk` running in the background so it reopens instantly from the hot corner.
 
 ## Keyboard behaviour
 
