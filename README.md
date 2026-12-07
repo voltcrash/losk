@@ -1,6 +1,8 @@
 # losk
 
-Linux on-screen keyboard, written in Rust with [gpui](https://gpui.rs).
+**A clean, accessible on-screen keyboard for Wayland Linux, inspired by the macOS Accessibility Keyboard.**
+
+[![CI](https://github.com/voltcrash/losk/actions/workflows/ci.yml/badge.svg)](https://github.com/voltcrash/losk/actions/workflows/ci.yml)
 
 losk behaves like the macOS Accessibility Keyboard: a full keyboard with a
 function row, sticky modifiers, typing suggestions, dwell clicking and
