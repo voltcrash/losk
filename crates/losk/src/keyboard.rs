@@ -639,6 +639,9 @@ impl KeyboardView {
             KeyAction::Named { .. } => match assets::label_icon(&face.primary) {
                 Some(path) if face.primary.chars().count() == 1 => icon(path, px(13.)),
                 Some(path) => icon(path, px(22.)),
+                // With fn, the half-height arrows read home, end, pg up
+                // and pg dn: one small size so they match each other.
+                None if is_arrow(key) => text(&face.primary, px(11.)),
                 None => text(&face.primary, fit_text(&face.primary, key.width)),
             },
             KeyAction::Modifier(m, _) => match assets::modifier_icon(m) {
@@ -1099,6 +1102,17 @@ impl Render for KeyboardView {
                     }),
             )
     }
+}
+
+/// Whether `key` is one of the half-height arrow keys.
+fn is_arrow(key: &Key) -> bool {
+    matches!(
+        key.action,
+        KeyAction::Named {
+            code: KeyCode::LEFT | KeyCode::RIGHT | KeyCode::UP | KeyCode::DOWN,
+            ..
+        }
+    )
 }
 
 /// A label size that fits `text` on one line of a key `width` units wide.
