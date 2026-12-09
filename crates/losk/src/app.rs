@@ -7,6 +7,7 @@ use gpui::{
 };
 use losk_inject::Injector;
 
+use crate::control::Command;
 use crate::keyboard::KeyboardView;
 use crate::settings::Settings;
 
@@ -37,6 +38,16 @@ impl Losk {
         });
         if show {
             Self::show(cx);
+        }
+    }
+
+    /// Carries out a command from another `losk` invocation.
+    pub fn command(command: Command, cx: &mut App) {
+        log::debug!("command {command:?}");
+        match command {
+            Command::Show => Self::show(cx),
+            Command::Hide => Self::hide(cx),
+            Command::Toggle => Self::toggle(cx),
         }
     }
 
