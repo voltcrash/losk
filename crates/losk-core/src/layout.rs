@@ -7,25 +7,31 @@ use crate::key::{Key, KeyAction, Modifier, Side, SystemControl};
 /// The width of every row, in key units.
 pub const ROW_UNITS: f32 = 14.5;
 
-/// A slot in a row. Most slots hold one key; the up/down arrows share a
-/// slot, stacked at half height, like on a Mac keyboard.
+/// A slot in a row. Most slots hold one key. Like on a Mac keyboard, the
+/// arrows are half height: left and right sit at the bottom of their slots
+/// and up and down share one, stacked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
     Single(Key),
-    Stacked { top: Key, bottom: Key },
+    /// A half-height key at the bottom of its slot.
+    Low(Key),
+    Stacked {
+        top: Key,
+        bottom: Key,
+    },
 }
 
 impl Cell {
     pub fn width(&self) -> f32 {
         match self {
-            Cell::Single(key) => key.width,
+            Cell::Single(key) | Cell::Low(key) => key.width,
             Cell::Stacked { top, .. } => top.width,
         }
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &Key> {
         let (first, second) = match self {
-            Cell::Single(key) => (key, None),
+            Cell::Single(key) | Cell::Low(key) => (key, None),
             Cell::Stacked { top, bottom } => (top, Some(bottom)),
         };
         std::iter::once(first).chain(second)
@@ -250,12 +256,12 @@ fn modifier_row() -> Row {
             Cell::Single(named("space", K::SPACE, "", 5.0)),
             modifier("rcommand", Modifier::Command, Side::Right, 1.25),
             modifier("roption", Modifier::Option, Side::Right, 1.0),
-            Cell::Single(named("left", K::LEFT, "◀", 1.0)),
+            Cell::Low(named("left", K::LEFT, "◀", 1.0)),
             Cell::Stacked {
                 top: named("up", K::UP, "▲", 1.0),
                 bottom: named("down", K::DOWN, "▼", 1.0),
             },
-            Cell::Single(named("right", K::RIGHT, "▶", 1.0)),
+            Cell::Low(named("right", K::RIGHT, "▶", 1.0)),
         ],
         height: 1.0,
     }
@@ -295,6 +301,26 @@ mod tests {
         for id in ["esc", "f12", "power", "fn", "rcommand", "up", "down"] {
             assert!(layout.key(id).is_some(), "missing {id}");
         }
+    }
+
+    #[test]
+    fn arrows_are_half_height() {
+        let layout = Layout::mac_us();
+        let row = layout.rows.last().unwrap();
+        let low: Vec<&str> = row
+            .cells
+            .iter()
+            .filter_map(|cell| match cell {
+                Cell::Low(key) => Some(key.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(low, ["left", "right"]);
+        assert!(
+            row.cells
+                .iter()
+                .any(|cell| matches!(cell, Cell::Stacked { top, bottom } if top.id == "up" && bottom.id == "down"))
+        );
     }
 
     #[test]

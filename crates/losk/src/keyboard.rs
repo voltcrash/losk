@@ -734,6 +734,12 @@ impl KeyboardView {
         let slot = div().w(width).h_full().p(gap);
         match cell {
             Cell::Single(key) => slot.child(self.render_key(key, align(key), cx)),
+            Cell::Low(key) => slot.flex().flex_col().justify_end().child(
+                div()
+                    .h(relative(0.5))
+                    .min_h_0()
+                    .child(self.render_key(key, align(key), cx)),
+            ),
             Cell::Stacked { top, bottom } => slot.child(
                 div()
                     .size_full()
