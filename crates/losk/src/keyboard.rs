@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
+    Point, Render, SharedString, Size, Styled, Task, Window, div, prelude::*, px, relative, size,
+    svg,
 };
 use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
@@ -843,32 +844,12 @@ impl KeyboardView {
                 Target::Power(action) => format!("power-{view}-{}", action.label()),
                 _ => format!("power-{view}-cancel"),
             };
-            let (bg, hover) = match (target, this.power) {
+            let style = match (target, this.power) {
                 // The button that actually ends the session stands out.
-                (Target::Power(_), PowerMenu::Confirm(_)) => {
-                    (theme::danger(), theme::danger_hover())
-                }
-                _ => (theme::key(), theme::key_hover()),
+                (Target::Power(_), PowerMenu::Confirm(_)) => ButtonStyle::Danger,
+                _ => ButtonStyle::Normal,
             };
-            div()
-                .id(id)
-                .relative()
-                .h(px(32.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .rounded(px(7.))
-                .overflow_hidden()
-                .bg(bg)
-                .hover(move |s| s.bg(hover))
-                .text_size(px(13.))
-                .text_color(theme::text())
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
-                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                    this.set_hovered(target, *hovered, window.mouse_position(), cx)
-                }))
-                .children(this.dwell_progress(target).map(dwell_fill))
+            this.menu_button(target, id.into(), label.into(), style, cx)
         };
         let (title, actions): (&str, Vec<PowerAction>) = match self.power {
             PowerMenu::Confirm(action) => (action.question(), vec![action]),
@@ -884,18 +865,13 @@ impl KeyboardView {
 
         self.menu_overlay(cx)
             .gap(px(14.))
-            .child(
-                div()
-                    .text_size(px(15.))
-                    .text_color(theme::text())
-                    .child(title),
-            )
-            .child(div().flex().gap(px(10.)).children(actions))
+            .child(menu_title(title))
+            .child(div().flex().gap(theme::GAP * 2.).children(actions))
             // Cancel on a row of its own, away from Shut Down.
             .child(button(Target::PowerCancel, "Cancel", self, cx))
     }
 
-    /// The opaque backdrop of a menu over the keys.
+    /// The opaque backdrop of a menu over the suggestions and keys.
     fn menu_overlay(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
@@ -905,7 +881,7 @@ impl KeyboardView {
             .items_center()
             .justify_center()
             .rounded(theme::KEY_RADIUS)
-            .bg(theme::overlay())
+            .bg(theme::panel())
             // Keep clicks and hovers from reaching the keys underneath.
             .occlude()
             // Occluding also hides the pointer from the panel's own move
@@ -913,33 +889,44 @@ impl KeyboardView {
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
     }
 
-    /// A choice in the Options menu.
+    /// A button in a menu, outlined like a key.
     fn menu_button(
         &self,
         target: Target,
-        label: String,
-        selected: bool,
+        id: gpui::ElementId,
+        label: SharedString,
+        style: ButtonStyle,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let bg = if selected {
-            theme::key_locked()
-        } else {
-            theme::key()
+    ) -> AnyElement {
+        let (bg, border, hover) = match style {
+            ButtonStyle::Normal => (theme::key(), theme::key_border(), theme::key_hover()),
+            ButtonStyle::Selected => (
+                theme::key_locked(),
+                theme::key_locked_border(),
+                theme::key_locked(),
+            ),
+            ButtonStyle::Danger => (
+                theme::danger(),
+                theme::danger_border(),
+                theme::danger_hover(),
+            ),
         };
         div()
-            .id(gpui::ElementId::from(format!("options-{target:?}")))
+            .id(id)
             .relative()
-            .h(px(30.))
-            .min_w(px(64.))
-            .px(px(14.))
+            .h(theme::UNIT * 0.8)
+            .min_w(theme::UNIT * 1.6)
+            .px(px(16.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(theme::KEY_RADIUS)
             .overflow_hidden()
             .bg(bg)
-            .hover(move |s| s.bg(if selected { bg } else { theme::key_hover() }))
-            .text_size(px(13.))
+            .border(theme::KEY_BORDER)
+            .border_color(border)
+            .hover(move |s| s.bg(hover))
+            .text_size(px(15.))
             .text_color(theme::text())
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
@@ -947,6 +934,7 @@ impl KeyboardView {
                 this.set_hovered(target, *hovered, window.mouse_position(), cx)
             }))
             .children(self.dwell_progress(target).map(dwell_fill))
+            .into_any_element()
     }
 
     /// The Options menu, drawn over the keys.
@@ -957,23 +945,24 @@ impl KeyboardView {
                 let buttons: Vec<AnyElement> = choices
                     .iter()
                     .map(|choice| {
-                        self.menu_button(
-                            Target::Setting(*choice),
-                            choice.label(),
-                            choice.is_selected(&self.settings),
-                            cx,
-                        )
-                        .into_any_element()
+                        let target = Target::Setting(*choice);
+                        let style = if choice.is_selected(&self.settings) {
+                            ButtonStyle::Selected
+                        } else {
+                            ButtonStyle::Normal
+                        };
+                        let id = format!("options-{target:?}").into();
+                        self.menu_button(target, id, choice.label().into(), style, cx)
                     })
                     .collect();
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::GAP)
                     .child(
                         div()
-                            .w(px(170.))
-                            .text_size(px(13.))
+                            .w(px(190.))
+                            .text_size(px(15.))
                             .text_color(theme::text())
                             .child(*label),
                     )
@@ -982,9 +971,16 @@ impl KeyboardView {
             })
             .collect();
         self.menu_overlay(cx)
-            .gap(px(10.))
-            .child(div().flex().flex_col().gap(px(10.)).children(rows))
-            .child(self.menu_button(Target::OptionsDone, "Done".into(), false, cx))
+            .gap(theme::GAP * 2.)
+            .child(menu_title("Panel Options"))
+            .child(div().flex().flex_col().gap(theme::GAP).children(rows))
+            .child(self.menu_button(
+                Target::OptionsDone,
+                "options-done".into(),
+                "Done".into(),
+                ButtonStyle::Normal,
+                cx,
+            ))
     }
 
     /// A borderless icon button in the title bar, lit while `on`.
@@ -1018,6 +1014,25 @@ impl KeyboardView {
                 this.set_hovered(target, *hovered, window.mouse_position(), cx)
             }))
     }
+}
+
+/// How a menu button is drawn.
+#[derive(Copy, Clone)]
+enum ButtonStyle {
+    Normal,
+    /// The current choice of a setting.
+    Selected,
+    /// Carries out something drastic, like shutting down.
+    Danger,
+}
+
+/// The heading of a menu.
+fn menu_title(title: &'static str) -> impl IntoElement {
+    div()
+        .text_size(px(16.))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(theme::text())
+        .child(title)
 }
 
 /// A translucent fill rising from the bottom of a target as a dwell click
@@ -1067,12 +1082,14 @@ impl Render for KeyboardView {
             .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
             .child(self.render_title_bar(cx))
-            .child(self.render_suggestions(cx))
             .child(
+                // Menus cover the suggestions and the keys, but not the
+                // title bar and its buttons.
                 div()
                     .relative()
                     .flex()
                     .flex_col()
+                    .child(self.render_suggestions(cx))
                     .children(rows)
                     .when(self.power.is_open(), |keys| {
                         keys.child(self.render_power_menu(cx))
