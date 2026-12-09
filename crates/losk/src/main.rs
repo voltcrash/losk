@@ -47,7 +47,7 @@ fn main() {
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             Losk::init(injector(), show, cx);
-            hot_corner::open(cx);
+            hot_corner::init(cx);
         });
 }
 
