@@ -47,8 +47,8 @@ pub struct KeyboardView {
     settings_path: Option<PathBuf>,
 }
 
-/// How many typing suggestions the toolbar shows.
-const SUGGESTIONS: usize = 3;
+/// How many typing suggestions the suggestion row shows.
+const SUGGESTIONS: usize = 6;
 
 /// Something on the panel that can be clicked by dwelling on it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -500,8 +500,8 @@ impl KeyboardView {
         let rows: f32 = layout.rows.iter().map(|r| r.height).sum();
         size(
             theme::UNIT * ROW_UNITS + theme::PADDING * 2. + theme::BORDER * 2.,
-            theme::UNIT * rows
-                + theme::TOOLBAR_HEIGHT
+            theme::UNIT * (rows + theme::SUGGESTION_ROW_UNITS)
+                + theme::TITLE_BAR_HEIGHT
                 + theme::TOP_PADDING
                 + theme::PADDING
                 + theme::BORDER * 2.,
@@ -736,59 +736,50 @@ impl KeyboardView {
         .into_any_element()
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let close = div()
-            .id("close")
-            .flex_shrink_0()
-            .relative()
-            .size(px(12.))
-            .rounded_full()
-            .overflow_hidden()
-            .bg(theme::close_button())
-            .on_click(cx.listener(|this, _, _, cx| this.click(Target::Close, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_hovered(Target::Close, *hovered, window.mouse_position(), cx)
-            }))
-            .children(self.dwell_progress(Target::Close).map(dwell_fill));
-
-        let dwell = self.toolbar_button(
+    /// The title bar: close on the left, the title in the middle, and the
+    /// Dwell and Panel Options buttons on the right.
+    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let close = self.title_button(Target::Close, "close", assets::CLOSE_ICON, false, cx);
+        let dwell = self.title_button(
             Target::DwellToggle,
+            "dwell",
             assets::DWELL_ICON,
-            "Dwell",
             self.dwell_enabled(),
             cx,
         );
-        let options = self.toolbar_button(
+        let options = self.title_button(
             Target::OptionsToggle,
-            assets::OPTIONS_ICON,
-            "Options",
+            "options",
+            assets::MORE_ICON,
             self.options_open,
             cx,
         );
-
         div()
-            .h(theme::TOOLBAR_HEIGHT)
+            .relative()
+            .h(theme::TITLE_BAR_HEIGHT)
+            .flex_shrink_0()
             .flex()
-            .flex_row()
             .items_center()
             .justify_between()
-            .px(theme::GAP / 2.)
-            .child(close)
-            .child(self.render_suggestions(cx))
             .child(
+                // Centred on the whole bar, whatever sits on either side.
                 div()
+                    .absolute()
+                    .inset_0()
                     .flex()
-                    .flex_shrink_0()
-                    .gap(px(6.))
-                    .child(options)
-                    .child(dwell),
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme::text())
+                    .child("Keyboard"),
             )
+            .child(close)
+            .child(div().flex().gap(px(4.)).child(dwell).child(options))
     }
-}
 
-impl KeyboardView {
-    /// Completions for the word being typed, between the close and Options
-    /// buttons.
+    /// Completions for the word being typed, in a row of their own above
+    /// the keys. The row keeps its height when empty so the keys stay put.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Typing stays out of reach while a menu covers the keys.
         let shown = if self.any_menu_open() {
@@ -801,35 +792,37 @@ impl KeyboardView {
             div()
                 .id(("suggestion", i))
                 .relative()
-                .h(px(20.))
-                .min_w(px(64.))
-                .px(px(10.))
+                .h_full()
+                .min_w(theme::UNIT * 1.5)
+                // Learned words can be long: shrink and cut them short
+                // rather than push the other suggestions out of view.
+                .flex_shrink(1.)
+                .px(px(14.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(theme::KEY_RADIUS)
                 .overflow_hidden()
                 .bg(theme::key())
+                .border(theme::KEY_BORDER)
+                .border_color(theme::key_border())
                 .hover(|s| s.bg(theme::key_hover()))
-                .text_size(px(12.))
+                .text_size(px(15.))
                 .text_color(theme::text())
-                .child(word.clone())
+                .child(div().truncate().child(word.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
                 .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                     this.set_hovered(target, *hovered, window.mouse_position(), cx)
                 }))
                 .children(self.dwell_progress(target).map(dwell_fill))
         });
-        // Learned words can be long: shrink and clip them rather than push
-        // the close, Options and Dwell buttons out of view.
         div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .px(px(8.))
+            .h(theme::UNIT * theme::SUGGESTION_ROW_UNITS)
+            .flex_shrink_0()
+            .p(theme::GAP / 2.)
             .flex()
-            .justify_center()
-            .gap(px(6.))
+            .gap(theme::GAP)
+            .overflow_hidden()
             .children(buttons)
     }
 }
@@ -994,39 +987,32 @@ impl KeyboardView {
             .child(self.menu_button(Target::OptionsDone, "Done".into(), false, cx))
     }
 
-    /// A small icon-and-text button in the toolbar.
-    fn toolbar_button(
+    /// A borderless icon button in the title bar, lit while `on`.
+    fn title_button(
         &self,
         target: Target,
+        id: &'static str,
         icon: &'static str,
-        label: &'static str,
         on: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let bg = if on {
-            theme::key_locked()
-        } else {
-            theme::key()
-        };
         div()
-            .id(label)
+            .id(id)
             .flex_shrink_0()
             .relative()
-            .h(px(20.))
-            .px(px(6.))
+            .size(px(24.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .rounded(px(5.))
+            .justify_center()
+            .rounded(px(6.))
             .overflow_hidden()
-            .bg(bg)
-            .hover(move |s| s.bg(if on { bg } else { theme::key_hover() }))
-            .text_size(px(10.5))
-            .text_color(theme::text())
-            // The dwell fill rises behind the icon and label.
+            .when(on, |button| button.bg(theme::key_locked()))
+            .when(!on, |button| {
+                button.hover(|s| s.bg(theme::title_button_hover()))
+            })
+            // The dwell fill rises behind the icon.
             .children(self.dwell_progress(target).map(dwell_fill))
-            .child(svg().path(icon).size(px(12.)).text_color(theme::text()))
-            .child(label)
+            .child(svg().path(icon).size(px(16.)).text_color(theme::text()))
             .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 this.set_hovered(target, *hovered, window.mouse_position(), cx)
@@ -1071,7 +1057,8 @@ impl Render for KeyboardView {
             .size_full()
             .flex()
             .flex_col()
-            .p(theme::PADDING)
+            .px(theme::PADDING)
+            .pb(theme::PADDING)
             .pt(theme::TOP_PADDING)
             .bg(theme::panel())
             .border_1()
@@ -1079,7 +1066,8 @@ impl Render for KeyboardView {
             .rounded(theme::PANEL_RADIUS)
             .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
-            .child(self.render_toolbar(cx))
+            .child(self.render_title_bar(cx))
+            .child(self.render_suggestions(cx))
             .child(
                 div()
                     .relative()

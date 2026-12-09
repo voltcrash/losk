@@ -28,7 +28,6 @@ icons!(
     "volume-up",
     "power",
     "dwell",
-    "options",
     "shift",
     "caps-lock",
     "tab",
@@ -41,6 +40,8 @@ icons!(
     "arrow-down",
     "arrow-left",
     "arrow-right",
+    "close",
+    "more",
 );
 
 pub struct Assets;
@@ -108,7 +109,8 @@ pub fn label_icon(label: &str) -> Option<&'static str> {
 pub const CAPS_LOCK_ICON: &str = "icons/caps-lock.svg";
 pub const POWER_ICON: &str = "icons/power.svg";
 pub const DWELL_ICON: &str = "icons/dwell.svg";
-pub const OPTIONS_ICON: &str = "icons/options.svg";
+pub const CLOSE_ICON: &str = "icons/close.svg";
+pub const MORE_ICON: &str = "icons/more.svg";
 
 #[cfg(test)]
 mod tests {
@@ -146,6 +148,7 @@ mod tests {
         assert!(Assets.load(CAPS_LOCK_ICON).unwrap().is_some());
         assert!(Assets.load(POWER_ICON).unwrap().is_some());
         assert!(Assets.load(DWELL_ICON).unwrap().is_some());
-        assert!(Assets.load(OPTIONS_ICON).unwrap().is_some());
+        assert!(Assets.load(CLOSE_ICON).unwrap().is_some());
+        assert!(Assets.load(MORE_ICON).unwrap().is_some());
     }
 }

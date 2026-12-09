@@ -8,12 +8,14 @@ pub const UNIT: Pixels = px(46.);
 pub const GAP: Pixels = px(6.);
 /// Padding around the key area.
 pub const PADDING: Pixels = px(10.);
-/// Padding above the toolbar.
-pub const TOP_PADDING: Pixels = px(4.);
+/// Padding above the title bar.
+pub const TOP_PADDING: Pixels = px(2.);
 /// Width of the panel border (`border_1`).
 pub const BORDER: Pixels = px(1.);
-/// Height of the toolbar above the keys.
-pub const TOOLBAR_HEIGHT: Pixels = px(28.);
+/// Height of the title bar above the suggestions.
+pub const TITLE_BAR_HEIGHT: Pixels = px(30.);
+/// Height of the suggestion row, in key units.
+pub const SUGGESTION_ROW_UNITS: f32 = 0.85;
 pub const KEY_RADIUS: Pixels = px(7.);
 /// Width of the light outline around every key.
 pub const KEY_BORDER: Pixels = px(1.5);
@@ -71,8 +73,9 @@ pub fn caps_light() -> Rgba {
     rgb(0x30d158)
 }
 
-pub fn close_button() -> Rgba {
-    rgb(0xff5f57)
+/// The background of a title bar button under the pointer.
+pub fn title_button_hover() -> Rgba {
+    rgba(0xffffff26)
 }
 
 /// The rising fill on a key being dwelt on.
