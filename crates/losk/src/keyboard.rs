@@ -721,11 +721,16 @@ impl KeyboardView {
         let slot = div().w(width).h_full().p(gap);
         match cell {
             Cell::Single(key) => slot.child(self.render_key(key, cx)),
-            Cell::Low(key) => slot.flex().flex_col().justify_end().child(
+            // Laid out like the bottom half of a stacked pair, so the low
+            // arrows line up with the down arrow beside them.
+            Cell::Low(key) => slot.child(
                 div()
-                    .h(relative(0.5))
-                    .min_h_0()
-                    .child(self.render_key(key, cx)),
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .gap(gap)
+                    .child(div().flex_1())
+                    .child(div().flex_1().min_h_0().child(self.render_key(key, cx))),
             ),
             Cell::Stacked { top, bottom } => slot.child(
                 div()
