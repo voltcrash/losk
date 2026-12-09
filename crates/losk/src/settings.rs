@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Show typing suggestions in the toolbar.
+    /// Show typing suggestions above the keys.
     pub suggestions: bool,
     pub dwell: DwellSettings,
     pub fade: FadeSettings,
