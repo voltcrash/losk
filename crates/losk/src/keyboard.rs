@@ -150,14 +150,6 @@ impl Setting {
 /// How often a pending dwell click is checked and its progress redrawn.
 const DWELL_FRAME: Duration = Duration::from_millis(33);
 
-/// How a key's label sits on its face.
-#[derive(Copy, Clone)]
-enum Align {
-    Center,
-    BottomLeft,
-    BottomRight,
-}
-
 impl KeyboardView {
     pub fn new(
         injector: Box<dyn Injector>,
@@ -583,86 +575,98 @@ impl KeyboardView {
         }
     }
 
-    fn key_color(&self, key: &Key) -> gpui::Rgba {
+    /// A key's fill and outline: held keys light up, latched modifiers get
+    /// a white outline and locked ones turn blue.
+    fn key_colors(&self, key: &Key) -> (gpui::Rgba, gpui::Rgba) {
         if let KeyAction::Modifier(m, side) = key.action
             && self.state.modifier_key_active(m, side)
         {
             return match self.state.modifier(m) {
-                ModState::Locked => theme::key_locked(),
-                _ => theme::key_pressed(),
+                ModState::Locked => (theme::key_locked(), theme::key_locked_border()),
+                _ => (theme::key_latched(), theme::key_latched_border()),
             };
         }
         if self.state.is_held(key) {
-            theme::key_pressed()
+            (theme::key_pressed(), theme::key_border())
         } else {
-            theme::key()
+            (theme::key(), theme::key_border())
         }
     }
 
-    /// The text and icons on a key face.
-    fn render_label(&self, key: &Key, face: &KeyFace, align: Align) -> Div {
-        let small = |text: &str, size: Pixels| {
+    /// The text or icon on a key face, centred like on the Accessibility
+    /// Keyboard. Number and symbol keys show their shifted character small
+    /// in the top-left corner.
+    fn render_label(&self, key: &Key, face: &KeyFace) -> AnyElement {
+        let icon = |path: &'static str, size: Pixels| {
+            svg()
+                .path(path)
+                .size(size)
+                .flex_shrink_0()
+                .text_color(theme::text())
+                .into_any_element()
+        };
+        let text = |label: &str, size: Pixels| {
             div()
                 .text_size(size)
-                .text_color(theme::text_secondary())
-                .child(text.to_owned())
+                .line_height(relative(1.))
+                .text_color(theme::text())
+                .child(label.to_owned())
+                .into_any_element()
         };
-        let label = div().flex().flex_col().text_color(theme::text());
-
-        let icon = match key.action {
+        match key.action {
+            KeyAction::Char { .. } => match &face.secondary {
+                Some(shifted) => div()
+                    .size_full()
+                    .relative()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(4.))
+                            .left(px(6.))
+                            .child(text(shifted, px(12.))),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(6.))
+                            .right(px(8.))
+                            .child(text(&face.primary, px(19.))),
+                    )
+                    .into_any_element(),
+                None => text(&face.primary, px(21.)),
+            },
+            KeyAction::Named { .. } => match assets::label_icon(&face.primary) {
+                Some(path) if face.primary.chars().count() == 1 => icon(path, px(13.)),
+                Some(path) => icon(path, px(22.)),
+                None => text(&face.primary, fit_text(&face.primary, key.width)),
+            },
+            KeyAction::Modifier(m, _) => match assets::modifier_icon(m) {
+                Some(path) => icon(path, px(21.)),
+                None => text(&face.primary, px(19.)),
+            },
+            KeyAction::CapsLock => icon(assets::CAPS_LOCK_ICON, px(22.)),
             // The icon shows the default meaning; with fn the key reads F<n>.
             KeyAction::Function { control, .. } if face.secondary.is_some() => {
-                Some(assets::control_icon(control))
+                icon(assets::control_icon(control), px(19.))
             }
-            KeyAction::Power => Some(assets::POWER_ICON),
-            _ => None,
-        };
-        if let Some(icon) = icon {
-            let label = label
-                .items_center()
-                .gap(px(1.))
-                .child(svg().path(icon).size(px(15.)).text_color(theme::text()));
-            return match &face.secondary {
-                Some(secondary) => label.child(small(secondary, px(9.))),
-                None => label,
-            };
-        }
-
-        let is_char = matches!(key.action, KeyAction::Char { .. });
-        let big = is_char && face.secondary.is_none();
-        let primary = div()
-            .text_size(if big {
-                px(17.)
-            } else if is_char {
-                // The unshifted symbol under its shifted one.
-                px(14.)
-            } else {
-                fit_text(&face.primary, key.width)
-            })
-            .child(face.primary.clone());
-        let Some(secondary) = &face.secondary else {
-            return label.child(primary);
-        };
-        // Shifted symbols and modifier glyphs sit above the main label.
-        let label = label.child(small(secondary, px(11.))).child(primary);
-        match align {
-            Align::BottomRight => label.items_end(),
-            Align::BottomLeft => label.items_start(),
-            Align::Center => label.items_center(),
+            KeyAction::Function { .. } => text(&face.primary, px(15.)),
+            KeyAction::Power => icon(assets::POWER_ICON, px(18.)),
         }
     }
 
-    fn render_key(&self, key: &Key, align: Align, cx: &mut Context<Self>) -> AnyElement {
+    fn render_key(&self, key: &Key, cx: &mut Context<Self>) -> AnyElement {
         let id = key.id;
         let face = self.state.face(key);
-        let bg = self.key_color(key);
-        let label = self.render_label(key, &face, align);
+        let (bg, border) = self.key_colors(key);
+        let label = self.render_label(key, &face);
         let mut face_el = div()
             .id(id)
             .relative()
             .size_full()
             .rounded(theme::KEY_RADIUS)
             .bg(bg)
+            .border(theme::KEY_BORDER)
+            .border_color(border)
             // A held or latched key keeps its colour under the pointer.
             .hover(move |s| {
                 s.bg(if bg == theme::key() {
@@ -673,8 +677,8 @@ impl KeyboardView {
             })
             .overflow_hidden()
             .flex()
-            .px(px(5.))
-            .py(px(2.))
+            .items_center()
+            .justify_center()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.press(id, cx)),
@@ -693,17 +697,7 @@ impl KeyboardView {
         if let Some(progress) = self.dwell_progress(Target::Key(id)) {
             face_el = face_el.child(dwell_fill(progress));
         }
-        face_el = match align {
-            Align::Center => face_el.items_center().justify_center(),
-            Align::BottomLeft => face_el.items_end().justify_start(),
-            Align::BottomRight => face_el.items_end().justify_end(),
-        };
-        if matches!(key.action, KeyAction::CapsLock) {
-            let light = if self.state.caps_lock() {
-                theme::caps_light()
-            } else {
-                gpui::rgba(0xffffff30)
-            };
+        if matches!(key.action, KeyAction::CapsLock) && self.state.caps_lock() {
             face_el = face_el.child(
                 div()
                     .absolute()
@@ -711,34 +705,23 @@ impl KeyboardView {
                     .left(px(7.))
                     .size(px(6.))
                     .rounded_full()
-                    .bg(light),
+                    .bg(theme::caps_light()),
             );
         }
         face_el.child(label).into_any_element()
     }
 
-    fn render_cell(&self, cell: &Cell, offset: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn render_cell(&self, cell: &Cell, cx: &mut Context<Self>) -> AnyElement {
         let width = theme::UNIT * cell.width();
         let gap = theme::GAP / 2.;
-        let align = |key: &Key| match key.action {
-            KeyAction::Char { .. } | KeyAction::Function { .. } | KeyAction::Power => Align::Center,
-            KeyAction::Named { label, .. } if label.chars().count() <= 1 => Align::Center,
-            KeyAction::Modifier(..) | KeyAction::Named { .. } | KeyAction::CapsLock => {
-                if offset + cell.width() / 2. > ROW_UNITS / 2. {
-                    Align::BottomRight
-                } else {
-                    Align::BottomLeft
-                }
-            }
-        };
         let slot = div().w(width).h_full().p(gap);
         match cell {
-            Cell::Single(key) => slot.child(self.render_key(key, align(key), cx)),
+            Cell::Single(key) => slot.child(self.render_key(key, cx)),
             Cell::Low(key) => slot.flex().flex_col().justify_end().child(
                 div()
                     .h(relative(0.5))
                     .min_h_0()
-                    .child(self.render_key(key, align(key), cx)),
+                    .child(self.render_key(key, cx)),
             ),
             Cell::Stacked { top, bottom } => slot.child(
                 div()
@@ -746,17 +729,8 @@ impl KeyboardView {
                     .flex()
                     .flex_col()
                     .gap(gap)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .child(self.render_key(top, Align::Center, cx)),
-                    )
-                    .child(div().flex_1().min_h_0().child(self.render_key(
-                        bottom,
-                        Align::Center,
-                        cx,
-                    ))),
+                    .child(div().flex_1().min_h_0().child(self.render_key(top, cx)))
+                    .child(div().flex_1().min_h_0().child(self.render_key(bottom, cx))),
             ),
         }
         .into_any_element()
@@ -1079,15 +1053,10 @@ impl Render for KeyboardView {
             .rows
             .iter()
             .map(|row| {
-                let mut offset = 0.;
                 let cells: Vec<AnyElement> = row
                     .cells
                     .iter()
-                    .map(|cell| {
-                        let el = self.render_cell(cell, offset, cx);
-                        offset += cell.width();
-                        el
-                    })
+                    .map(|cell| self.render_cell(cell, cx))
                     .collect();
                 div()
                     .flex()
@@ -1131,7 +1100,7 @@ impl Render for KeyboardView {
 fn fit_text(text: &str, width: f32) -> Pixels {
     /// Average advance of a lowercase sans-serif glyph, in ems.
     const EM_PER_CHAR: f32 = 0.63;
-    const MAX: f32 = 10.5;
+    const MAX: f32 = 14.;
     let available = f32::from(theme::UNIT * width - theme::GAP - px(10.));
     let chars = text.chars().count().max(1) as f32;
     px((available / (chars * EM_PER_CHAR)).min(MAX))

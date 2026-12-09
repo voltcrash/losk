@@ -3,9 +3,9 @@
 use gpui::{Hsla, Pixels, Rgba, px, rgb, rgba};
 
 /// Width of one key unit.
-pub const UNIT: Pixels = px(44.);
+pub const UNIT: Pixels = px(46.);
 /// Space between neighbouring keys.
-pub const GAP: Pixels = px(5.);
+pub const GAP: Pixels = px(6.);
 /// Padding around the key area.
 pub const PADDING: Pixels = px(10.);
 /// Padding above the toolbar.
@@ -14,28 +14,44 @@ pub const TOP_PADDING: Pixels = px(4.);
 pub const BORDER: Pixels = px(1.);
 /// Height of the toolbar above the keys.
 pub const TOOLBAR_HEIGHT: Pixels = px(28.);
-pub const KEY_RADIUS: Pixels = px(6.);
+pub const KEY_RADIUS: Pixels = px(7.);
+/// Width of the light outline around every key.
+pub const KEY_BORDER: Pixels = px(1.5);
 pub const PANEL_RADIUS: Pixels = px(12.);
 
 pub fn panel() -> Rgba {
-    rgba(0x1e1e20f0)
+    rgb(0x0b0b0c)
 }
 
 pub fn panel_border() -> Rgba {
-    rgba(0xffffff1f)
+    rgba(0xffffff38)
 }
 
 pub fn key() -> Rgba {
-    rgb(0x4a4a4e)
+    rgb(0x2a2a2c)
+}
+
+/// The light outline that sets each key off the black panel.
+pub fn key_border() -> Rgba {
+    rgb(0x5f5f63)
 }
 
 pub fn key_hover() -> Rgba {
-    rgb(0x5a5a5f)
+    rgb(0x3b3b3e)
 }
 
-/// A key that is held down, or a latched modifier.
+/// A key that is held down.
 pub fn key_pressed() -> Rgba {
-    rgb(0x8e8e93)
+    rgb(0x7c7c81)
+}
+
+/// A latched modifier: applies to the next key, then turns off.
+pub fn key_latched() -> Rgba {
+    rgb(0x55555a)
+}
+
+pub fn key_latched_border() -> Rgba {
+    rgb(0xf2f2f7)
 }
 
 /// A locked modifier.
@@ -43,12 +59,12 @@ pub fn key_locked() -> Rgba {
     rgb(0x0a84ff)
 }
 
-pub fn text() -> Hsla {
-    gpui::white()
+pub fn key_locked_border() -> Rgba {
+    rgb(0x64b2ff)
 }
 
-pub fn text_secondary() -> Rgba {
-    rgba(0xffffffb0)
+pub fn text() -> Hsla {
+    gpui::white()
 }
 
 pub fn caps_light() -> Rgba {
