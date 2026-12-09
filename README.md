@@ -4,6 +4,8 @@
 
 [![CI](https://github.com/voltcrash/losk/actions/workflows/ci.yml/badge.svg)](https://github.com/voltcrash/losk/actions/workflows/ci.yml)
 
+![The losk keyboard: a black panel titled "Keyboard" with typing suggestions above a full Mac-style keyboard](docs/screenshot.png)
+
 `losk` gives you a full on-screen keyboard that floats at the bottom of your screen without ever stealing focus from the app you are typing into. Whether you use a touchscreen, a tablet, a pointer-only setup, or just need a quick keyboard within reach, push your pointer into the top-right corner of the screen to bring it up or tuck it away.
 
 [Features](#features) · [Supported Environments](#supported-environments) · [Installation](#installation) · [Quick Start](#quick-start) · [Using losk](#using-losk) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
@@ -13,7 +15,7 @@
 - **Never steals focus** — floats at the bottom of your screen so every keystroke goes directly to your active app.
 - **Hot corner toggle** — push your pointer into the top-right corner of the screen to show or hide the keyboard at any time.
 - **Full keyboard with sticky modifiers** — includes a function row, `fn` layer, and tap-to-latch / double-tap-to-lock modifiers.
-- **Typing suggestions** — displays up to three word completions in the toolbar and prioritizes words you type during your session.
+- **Typing suggestions** — displays up to six word completions in a row above the keys and prioritizes words you type during your session.
 - **Dwell clicking** — type completely hands-free by resting the pointer on any key or button without clicking.
 - **Auto-fade after inactivity** — dims automatically when idle so you can see windows behind it, then wakes as soon as you point at it.
 - **Built-in power menu** — lock, sleep, restart, or shut down directly from the keyboard, with confirmation before destructive actions.
@@ -93,7 +95,7 @@ losk --help     # show available command-line options
 ### Showing and hiding the keyboard
 
 - **Top-right hot corner:** Push your pointer into the very top-right corner of any screen to show or hide the keyboard. Move the pointer back out and into the corner again to toggle.
-- **Close button:** Click the red button in the top-left corner of the keyboard panel to hide it.
+- **Close button:** Click the **×** in the top-left corner of the keyboard's title bar to hide it.
 - **From the command line or a keybinding:** `losk --show`, `losk --hide`, and `losk --toggle` control the copy of `losk` that is already running.
 
 The hot corner is part of the `losk` process, so `losk` has to be running for it to work — [autostart it](#autostart-with-your-compositor) to have the corner ready from login. Hiding the keyboard keeps `losk` running in the background so it reopens instantly.
@@ -148,7 +150,7 @@ The key labels follow the Mac layout and map to standard Linux modifiers: **`con
 
 ### Typing suggestions
 
-As you type a word, up to three completions appear in the toolbar above the keys:
+As you type a word, up to six completions appear in the suggestion row above the keys:
 
 - Click any suggestion to insert the rest of the word followed by a space.
 - Words you finish typing with `losk` are prioritized in suggestions for the rest of your session.
@@ -156,16 +158,16 @@ As you type a word, up to three completions appear in the toolbar above the keys
 
 ### Dwell clicking (hands-free typing)
 
-Enable **Dwell** in the toolbar to type without pressing a mouse button:
+Click the **Dwell** button (the clock in the top-right corner of the title bar) to type without pressing a mouse button:
 
 - Rest your pointer on any key for a moment (1 second by default) and `losk` clicks it automatically.
 - A light fill rises across the key to show progress toward the click.
 - Moving the pointer more than a few pixels restarts the timer; moving away and back re-arms the same key.
-- Dwell clicking works across the entire panel, including typing suggestions, the **Options** menu, the power menu, and the **Dwell** button itself.
+- Dwell clicking works across the entire panel, including typing suggestions, the **Panel Options** menu, the power menu, and the **Dwell** button itself.
 
 ### Auto-fade after inactivity
 
-After 10 seconds without activity, the keyboard smoothly fades to 35% opacity so you can see content behind it. Move your pointer over the keyboard to bring it back to full opacity immediately. Both the idle delay and faded opacity (or disabling fade altogether) can be changed in **Options**.
+After 10 seconds without activity, the keyboard smoothly fades to 35% opacity so you can see content behind it. Move your pointer over the keyboard to bring it back to full opacity immediately. Both the idle delay and faded opacity (or disabling fade altogether) can be changed in **Panel Options**.
 
 ### Power menu
 
@@ -178,9 +180,9 @@ To test the power menu without triggering real system actions, launch `losk` wit
 
 ## Configuration
 
-### In-app Options menu
+### In-app Panel Options
 
-Click **Options** in the toolbar to adjust settings without editing any files. Every change takes effect immediately and is saved automatically:
+Click the **Panel Options** button (**⋯**, top-right corner of the title bar) to adjust settings without editing any files. Every change takes effect immediately and is saved automatically:
 
 - **Typing suggestions:** `On` (default) or `Off`
 - **Fade after inactivity:** `Never`, `5 s`, `10 s` (default), or `30 s`
@@ -203,11 +205,11 @@ delay_secs = 10
 opacity_percent = 35
 ```
 
-You can also edit this file by hand for custom values beyond the menu presets, then restart `losk` for changes to take effect. Missing or partial files fill in defaults, and an unparseable file is ignored (and replaced the next time you change a setting in **Options**) so a typo never prevents `losk` from starting.
+You can also edit this file by hand for custom values beyond the menu presets, then restart `losk` for changes to take effect. Missing or partial files fill in defaults, and an unparseable file is ignored (and replaced the next time you change a setting in **Panel Options**) so a typo never prevents `losk` from starting.
 
 | Key | Default | Valid range *(clamped)* | Description |
 | --- | --- | --- | --- |
-| `suggestions` | `true` | `true` / `false` | Show typing suggestions in the toolbar. |
+| `suggestions` | `true` | `true` / `false` | Show typing suggestions above the keys. |
 | `dwell.delay_ms` | `1000` | `100`–`10000` | Milliseconds the pointer must rest before a dwell click. |
 | `fade.enabled` | `true` | `true` / `false` | Enable fading after inactivity. |
 | `fade.delay_secs` | `10` | `1`–`3600` | Seconds of inactivity before the panel starts fading. |
@@ -250,4 +252,4 @@ cargo test --workspace                                    # run all tests
 | --- | --- |
 | `crates/losk-core` | Platform-independent keyboard model: US Mac layout, key codes, sticky modifiers, caps lock, `fn` layer, typing suggestions, dwell clicking, auto-fade, and power menu state. |
 | `crates/losk-inject` | Key event delivery via the Wayland `zwp_virtual_keyboard_v1` protocol using the seat's keymap (or `xkbcommon`'s default keymap when no physical keyboard is present). |
-| `crates/losk` | The `gpui` desktop application: non-focusable `wlr-layer-shell` overlay panel, top-right hot corner, Options UI, and TOML configuration persistence. |
+| `crates/losk` | The `gpui` desktop application: non-focusable `wlr-layer-shell` overlay panel, top-right hot corner, Panel Options UI, and TOML configuration persistence. |

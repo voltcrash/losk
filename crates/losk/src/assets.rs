@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};
-use losk_core::SystemControl;
+use losk_core::{Modifier, SystemControl};
 
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
@@ -28,7 +28,20 @@ icons!(
     "volume-up",
     "power",
     "dwell",
-    "options",
+    "shift",
+    "caps-lock",
+    "tab",
+    "delete",
+    "return",
+    "command",
+    "option",
+    "control",
+    "arrow-up",
+    "arrow-down",
+    "arrow-left",
+    "arrow-right",
+    "close",
+    "more",
 );
 
 pub struct Assets;
@@ -68,9 +81,36 @@ pub fn control_icon(control: SystemControl) -> &'static str {
     }
 }
 
+/// The icon drawn on a modifier key, if it has one (`fn` is spelled out).
+pub fn modifier_icon(modifier: Modifier) -> Option<&'static str> {
+    Some(match modifier {
+        Modifier::Shift => "icons/shift.svg",
+        Modifier::Control => "icons/control.svg",
+        Modifier::Option => "icons/option.svg",
+        Modifier::Command => "icons/command.svg",
+        Modifier::Fn => return None,
+    })
+}
+
+/// The icon for a named key's label, if it is drawn as one.
+pub fn label_icon(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "tab" => "icons/tab.svg",
+        "delete" => "icons/delete.svg",
+        "return" => "icons/return.svg",
+        "▲" => "icons/arrow-up.svg",
+        "▼" => "icons/arrow-down.svg",
+        "◀" => "icons/arrow-left.svg",
+        "▶" => "icons/arrow-right.svg",
+        _ => return None,
+    })
+}
+
+pub const CAPS_LOCK_ICON: &str = "icons/caps-lock.svg";
 pub const POWER_ICON: &str = "icons/power.svg";
 pub const DWELL_ICON: &str = "icons/dwell.svg";
-pub const OPTIONS_ICON: &str = "icons/options.svg";
+pub const CLOSE_ICON: &str = "icons/close.svg";
+pub const MORE_ICON: &str = "icons/more.svg";
 
 #[cfg(test)]
 mod tests {
@@ -96,8 +136,19 @@ mod tests {
             let path = control_icon(control);
             assert!(Assets.load(path).unwrap().is_some(), "missing {path}");
         }
+        for modifier in Modifier::ALL {
+            if let Some(path) = modifier_icon(modifier) {
+                assert!(Assets.load(path).unwrap().is_some(), "missing {path}");
+            }
+        }
+        for label in ["tab", "delete", "return", "▲", "▼", "◀", "▶"] {
+            let path = label_icon(label).unwrap();
+            assert!(Assets.load(path).unwrap().is_some(), "missing {path}");
+        }
+        assert!(Assets.load(CAPS_LOCK_ICON).unwrap().is_some());
         assert!(Assets.load(POWER_ICON).unwrap().is_some());
         assert!(Assets.load(DWELL_ICON).unwrap().is_some());
-        assert!(Assets.load(OPTIONS_ICON).unwrap().is_some());
+        assert!(Assets.load(CLOSE_ICON).unwrap().is_some());
+        assert!(Assets.load(MORE_ICON).unwrap().is_some());
     }
 }

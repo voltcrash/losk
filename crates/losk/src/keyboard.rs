@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, Size, Styled, Task, Window, div, prelude::*, px, relative, size, svg,
+    Point, Render, SharedString, Size, Styled, Task, Window, div, prelude::*, px, relative, size,
+    svg,
 };
 use losk_core::KeyCode;
 use losk_core::layout::ROW_UNITS;
@@ -47,8 +48,8 @@ pub struct KeyboardView {
     settings_path: Option<PathBuf>,
 }
 
-/// How many typing suggestions the toolbar shows.
-const SUGGESTIONS: usize = 3;
+/// How many typing suggestions the suggestion row shows.
+const SUGGESTIONS: usize = 6;
 
 /// Something on the panel that can be clicked by dwelling on it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -149,14 +150,6 @@ impl Setting {
 
 /// How often a pending dwell click is checked and its progress redrawn.
 const DWELL_FRAME: Duration = Duration::from_millis(33);
-
-/// How a key's label sits on its face.
-#[derive(Copy, Clone)]
-enum Align {
-    Center,
-    BottomLeft,
-    BottomRight,
-}
 
 impl KeyboardView {
     pub fn new(
@@ -313,7 +306,7 @@ impl KeyboardView {
     /// still pointer (a key under Cancel or Done, Shut Down's confirm
     /// button) until the pointer moves.
     fn menu_changed(&mut self) {
-        // Toolbar buttons stay put, and gpui won't report hover on them
+        // Title bar buttons stay put, and gpui won't report hover on them
         // again until the pointer leaves, so keep that hover. Anything else
         // was just covered or uncovered.
         if !matches!(
@@ -508,8 +501,8 @@ impl KeyboardView {
         let rows: f32 = layout.rows.iter().map(|r| r.height).sum();
         size(
             theme::UNIT * ROW_UNITS + theme::PADDING * 2. + theme::BORDER * 2.,
-            theme::UNIT * rows
-                + theme::TOOLBAR_HEIGHT
+            theme::UNIT * (rows + theme::SUGGESTION_ROW_UNITS)
+                + theme::TITLE_BAR_HEIGHT
                 + theme::TOP_PADDING
                 + theme::PADDING
                 + theme::BORDER * 2.,
@@ -583,86 +576,101 @@ impl KeyboardView {
         }
     }
 
-    fn key_color(&self, key: &Key) -> gpui::Rgba {
+    /// A key's fill and outline: held keys light up, latched modifiers get
+    /// a white outline and locked ones turn blue.
+    fn key_colors(&self, key: &Key) -> (gpui::Rgba, gpui::Rgba) {
         if let KeyAction::Modifier(m, side) = key.action
             && self.state.modifier_key_active(m, side)
         {
             return match self.state.modifier(m) {
-                ModState::Locked => theme::key_locked(),
-                _ => theme::key_pressed(),
+                ModState::Locked => (theme::key_locked(), theme::key_locked_border()),
+                _ => (theme::key_latched(), theme::key_latched_border()),
             };
         }
         if self.state.is_held(key) {
-            theme::key_pressed()
+            (theme::key_pressed(), theme::key_border())
         } else {
-            theme::key()
+            (theme::key(), theme::key_border())
         }
     }
 
-    /// The text and icons on a key face.
-    fn render_label(&self, key: &Key, face: &KeyFace, align: Align) -> Div {
-        let small = |text: &str, size: Pixels| {
+    /// The text or icon on a key face, centred like on the Accessibility
+    /// Keyboard. Number and symbol keys show their shifted character small
+    /// in the top-left corner.
+    fn render_label(&self, key: &Key, face: &KeyFace) -> AnyElement {
+        let icon = |path: &'static str, size: Pixels| {
+            svg()
+                .path(path)
+                .size(size)
+                .flex_shrink_0()
+                .text_color(theme::text())
+                .into_any_element()
+        };
+        let text = |label: &str, size: Pixels| {
             div()
                 .text_size(size)
-                .text_color(theme::text_secondary())
-                .child(text.to_owned())
+                .line_height(relative(1.))
+                .text_color(theme::text())
+                .child(label.to_owned())
+                .into_any_element()
         };
-        let label = div().flex().flex_col().text_color(theme::text());
-
-        let icon = match key.action {
+        match key.action {
+            KeyAction::Char { .. } => match &face.secondary {
+                Some(shifted) => div()
+                    .size_full()
+                    .relative()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(4.))
+                            .left(px(6.))
+                            .child(text(shifted, px(12.))),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(6.))
+                            .right(px(8.))
+                            .child(text(&face.primary, px(19.))),
+                    )
+                    .into_any_element(),
+                None => text(&face.primary, px(21.)),
+            },
+            KeyAction::Named { .. } => match assets::label_icon(&face.primary) {
+                Some(path) if face.primary.chars().count() == 1 => icon(path, px(13.)),
+                Some(path) => icon(path, px(22.)),
+                // With fn, the half-height arrows read home, end, pg up
+                // and pg dn: one small size so they match each other.
+                None if is_arrow(key) => text(&face.primary, px(11.)),
+                None => text(&face.primary, fit_text(&face.primary, key.width)),
+            },
+            KeyAction::Modifier(m, _) => match assets::modifier_icon(m) {
+                Some(path) => icon(path, px(21.)),
+                None => text(&face.primary, px(19.)),
+            },
+            KeyAction::CapsLock => icon(assets::CAPS_LOCK_ICON, px(22.)),
             // The icon shows the default meaning; with fn the key reads F<n>.
             KeyAction::Function { control, .. } if face.secondary.is_some() => {
-                Some(assets::control_icon(control))
+                icon(assets::control_icon(control), px(19.))
             }
-            KeyAction::Power => Some(assets::POWER_ICON),
-            _ => None,
-        };
-        if let Some(icon) = icon {
-            let label = label
-                .items_center()
-                .gap(px(1.))
-                .child(svg().path(icon).size(px(15.)).text_color(theme::text()));
-            return match &face.secondary {
-                Some(secondary) => label.child(small(secondary, px(9.))),
-                None => label,
-            };
-        }
-
-        let is_char = matches!(key.action, KeyAction::Char { .. });
-        let big = is_char && face.secondary.is_none();
-        let primary = div()
-            .text_size(if big {
-                px(17.)
-            } else if is_char {
-                // The unshifted symbol under its shifted one.
-                px(14.)
-            } else {
-                fit_text(&face.primary, key.width)
-            })
-            .child(face.primary.clone());
-        let Some(secondary) = &face.secondary else {
-            return label.child(primary);
-        };
-        // Shifted symbols and modifier glyphs sit above the main label.
-        let label = label.child(small(secondary, px(11.))).child(primary);
-        match align {
-            Align::BottomRight => label.items_end(),
-            Align::BottomLeft => label.items_start(),
-            Align::Center => label.items_center(),
+            KeyAction::Function { .. } => text(&face.primary, px(15.)),
+            KeyAction::Power => icon(assets::POWER_ICON, px(18.)),
         }
     }
 
-    fn render_key(&self, key: &Key, align: Align, cx: &mut Context<Self>) -> AnyElement {
+    fn render_key(&self, key: &Key, cx: &mut Context<Self>) -> AnyElement {
         let id = key.id;
         let face = self.state.face(key);
-        let bg = self.key_color(key);
-        let label = self.render_label(key, &face, align);
+        let (bg, border) = self.key_colors(key);
+        let label = self.render_label(key, &face);
         let mut face_el = div()
             .id(id)
             .relative()
             .size_full()
             .rounded(theme::KEY_RADIUS)
             .bg(bg)
+            .border(theme::KEY_BORDER)
+            .border_color(border)
             // A held or latched key keeps its colour under the pointer.
             .hover(move |s| {
                 s.bg(if bg == theme::key() {
@@ -673,8 +681,8 @@ impl KeyboardView {
             })
             .overflow_hidden()
             .flex()
-            .px(px(5.))
-            .py(px(2.))
+            .items_center()
+            .justify_center()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.press(id, cx)),
@@ -693,17 +701,7 @@ impl KeyboardView {
         if let Some(progress) = self.dwell_progress(Target::Key(id)) {
             face_el = face_el.child(dwell_fill(progress));
         }
-        face_el = match align {
-            Align::Center => face_el.items_center().justify_center(),
-            Align::BottomLeft => face_el.items_end().justify_start(),
-            Align::BottomRight => face_el.items_end().justify_end(),
-        };
-        if matches!(key.action, KeyAction::CapsLock) {
-            let light = if self.state.caps_lock() {
-                theme::caps_light()
-            } else {
-                gpui::rgba(0xffffff30)
-            };
+        if matches!(key.action, KeyAction::CapsLock) && self.state.caps_lock() {
             face_el = face_el.child(
                 div()
                     .absolute()
@@ -711,104 +709,86 @@ impl KeyboardView {
                     .left(px(7.))
                     .size(px(6.))
                     .rounded_full()
-                    .bg(light),
+                    .bg(theme::caps_light()),
             );
         }
         face_el.child(label).into_any_element()
     }
 
-    fn render_cell(&self, cell: &Cell, offset: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn render_cell(&self, cell: &Cell, cx: &mut Context<Self>) -> AnyElement {
         let width = theme::UNIT * cell.width();
         let gap = theme::GAP / 2.;
-        let align = |key: &Key| match key.action {
-            KeyAction::Char { .. } | KeyAction::Function { .. } | KeyAction::Power => Align::Center,
-            KeyAction::Named { label, .. } if label.chars().count() <= 1 => Align::Center,
-            KeyAction::Modifier(..) | KeyAction::Named { .. } | KeyAction::CapsLock => {
-                if offset + cell.width() / 2. > ROW_UNITS / 2. {
-                    Align::BottomRight
-                } else {
-                    Align::BottomLeft
-                }
-            }
-        };
         let slot = div().w(width).h_full().p(gap);
         match cell {
-            Cell::Single(key) => slot.child(self.render_key(key, align(key), cx)),
+            Cell::Single(key) => slot.child(self.render_key(key, cx)),
+            // Laid out like the bottom half of a stacked pair, so the low
+            // arrows line up with the down arrow beside them.
+            Cell::Low(key) => slot.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .gap(gap)
+                    .child(div().flex_1())
+                    .child(div().flex_1().min_h_0().child(self.render_key(key, cx))),
+            ),
             Cell::Stacked { top, bottom } => slot.child(
                 div()
                     .size_full()
                     .flex()
                     .flex_col()
                     .gap(gap)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .child(self.render_key(top, Align::Center, cx)),
-                    )
-                    .child(div().flex_1().min_h_0().child(self.render_key(
-                        bottom,
-                        Align::Center,
-                        cx,
-                    ))),
+                    .child(div().flex_1().min_h_0().child(self.render_key(top, cx)))
+                    .child(div().flex_1().min_h_0().child(self.render_key(bottom, cx))),
             ),
         }
         .into_any_element()
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let close = div()
-            .id("close")
-            .flex_shrink_0()
-            .relative()
-            .size(px(12.))
-            .rounded_full()
-            .overflow_hidden()
-            .bg(theme::close_button())
-            .on_click(cx.listener(|this, _, _, cx| this.click(Target::Close, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_hovered(Target::Close, *hovered, window.mouse_position(), cx)
-            }))
-            .children(self.dwell_progress(Target::Close).map(dwell_fill));
-
-        let dwell = self.toolbar_button(
+    /// The title bar: close on the left, the title in the middle, and the
+    /// Dwell and Panel Options buttons on the right.
+    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let close = self.title_button(Target::Close, "close", assets::CLOSE_ICON, false, cx);
+        let dwell = self.title_button(
             Target::DwellToggle,
+            "dwell",
             assets::DWELL_ICON,
-            "Dwell",
             self.dwell_enabled(),
             cx,
         );
-        let options = self.toolbar_button(
+        let options = self.title_button(
             Target::OptionsToggle,
-            assets::OPTIONS_ICON,
-            "Options",
+            "options",
+            assets::MORE_ICON,
             self.options_open,
             cx,
         );
-
         div()
-            .h(theme::TOOLBAR_HEIGHT)
+            .relative()
+            .h(theme::TITLE_BAR_HEIGHT)
+            .flex_shrink_0()
             .flex()
-            .flex_row()
             .items_center()
             .justify_between()
-            .px(theme::GAP / 2.)
-            .child(close)
-            .child(self.render_suggestions(cx))
             .child(
+                // Centred on the whole bar, whatever sits on either side.
                 div()
+                    .absolute()
+                    .inset_0()
                     .flex()
-                    .flex_shrink_0()
-                    .gap(px(6.))
-                    .child(options)
-                    .child(dwell),
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme::text())
+                    .child("Keyboard"),
             )
+            .child(close)
+            .child(div().flex().gap(px(4.)).child(dwell).child(options))
     }
-}
 
-impl KeyboardView {
-    /// Completions for the word being typed, between the close and Options
-    /// buttons.
+    /// Completions for the word being typed, in a row of their own above
+    /// the keys. The row keeps its height when empty so the keys stay put.
     fn render_suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Typing stays out of reach while a menu covers the keys.
         let shown = if self.any_menu_open() {
@@ -821,35 +801,37 @@ impl KeyboardView {
             div()
                 .id(("suggestion", i))
                 .relative()
-                .h(px(20.))
-                .min_w(px(64.))
-                .px(px(10.))
+                .h_full()
+                .min_w(theme::UNIT * 1.5)
+                // Learned words can be long: shrink and cut them short
+                // rather than push the other suggestions out of view.
+                .flex_shrink(1.)
+                .px(px(14.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(theme::KEY_RADIUS)
                 .overflow_hidden()
                 .bg(theme::key())
+                .border(theme::KEY_BORDER)
+                .border_color(theme::key_border())
                 .hover(|s| s.bg(theme::key_hover()))
-                .text_size(px(12.))
+                .text_size(px(15.))
                 .text_color(theme::text())
-                .child(word.clone())
+                .child(div().truncate().child(word.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
                 .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                     this.set_hovered(target, *hovered, window.mouse_position(), cx)
                 }))
                 .children(self.dwell_progress(target).map(dwell_fill))
         });
-        // Learned words can be long: shrink and clip them rather than push
-        // the close, Options and Dwell buttons out of view.
         div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .px(px(8.))
+            .h(theme::UNIT * theme::SUGGESTION_ROW_UNITS)
+            .flex_shrink_0()
+            .p(theme::GAP / 2.)
             .flex()
-            .justify_center()
-            .gap(px(6.))
+            .gap(theme::GAP)
+            .overflow_hidden()
             .children(buttons)
     }
 }
@@ -870,32 +852,12 @@ impl KeyboardView {
                 Target::Power(action) => format!("power-{view}-{}", action.label()),
                 _ => format!("power-{view}-cancel"),
             };
-            let (bg, hover) = match (target, this.power) {
+            let style = match (target, this.power) {
                 // The button that actually ends the session stands out.
-                (Target::Power(_), PowerMenu::Confirm(_)) => {
-                    (theme::danger(), theme::danger_hover())
-                }
-                _ => (theme::key(), theme::key_hover()),
+                (Target::Power(_), PowerMenu::Confirm(_)) => ButtonStyle::Danger,
+                _ => ButtonStyle::Normal,
             };
-            div()
-                .id(id)
-                .relative()
-                .h(px(32.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .rounded(px(7.))
-                .overflow_hidden()
-                .bg(bg)
-                .hover(move |s| s.bg(hover))
-                .text_size(px(13.))
-                .text_color(theme::text())
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
-                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                    this.set_hovered(target, *hovered, window.mouse_position(), cx)
-                }))
-                .children(this.dwell_progress(target).map(dwell_fill))
+            this.menu_button(target, id.into(), label.into(), style, cx)
         };
         let (title, actions): (&str, Vec<PowerAction>) = match self.power {
             PowerMenu::Confirm(action) => (action.question(), vec![action]),
@@ -911,18 +873,13 @@ impl KeyboardView {
 
         self.menu_overlay(cx)
             .gap(px(14.))
-            .child(
-                div()
-                    .text_size(px(15.))
-                    .text_color(theme::text())
-                    .child(title),
-            )
-            .child(div().flex().gap(px(10.)).children(actions))
+            .child(menu_title(title))
+            .child(div().flex().gap(theme::GAP * 2.).children(actions))
             // Cancel on a row of its own, away from Shut Down.
             .child(button(Target::PowerCancel, "Cancel", self, cx))
     }
 
-    /// The opaque backdrop of a menu over the keys.
+    /// The opaque backdrop of a menu over the suggestions and keys.
     fn menu_overlay(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
@@ -932,7 +889,7 @@ impl KeyboardView {
             .items_center()
             .justify_center()
             .rounded(theme::KEY_RADIUS)
-            .bg(theme::overlay())
+            .bg(theme::panel())
             // Keep clicks and hovers from reaching the keys underneath.
             .occlude()
             // Occluding also hides the pointer from the panel's own move
@@ -940,33 +897,44 @@ impl KeyboardView {
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
     }
 
-    /// A choice in the Options menu.
+    /// A button in a menu, outlined like a key.
     fn menu_button(
         &self,
         target: Target,
-        label: String,
-        selected: bool,
+        id: gpui::ElementId,
+        label: SharedString,
+        style: ButtonStyle,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let bg = if selected {
-            theme::key_locked()
-        } else {
-            theme::key()
+    ) -> AnyElement {
+        let (bg, border, hover) = match style {
+            ButtonStyle::Normal => (theme::key(), theme::key_border(), theme::key_hover()),
+            ButtonStyle::Selected => (
+                theme::key_locked(),
+                theme::key_locked_border(),
+                theme::key_locked(),
+            ),
+            ButtonStyle::Danger => (
+                theme::danger(),
+                theme::danger_border(),
+                theme::danger_hover(),
+            ),
         };
         div()
-            .id(gpui::ElementId::from(format!("options-{target:?}")))
+            .id(id)
             .relative()
-            .h(px(30.))
-            .min_w(px(64.))
-            .px(px(14.))
+            .h(theme::UNIT * 0.8)
+            .min_w(theme::UNIT * 1.6)
+            .px(px(16.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(theme::KEY_RADIUS)
             .overflow_hidden()
             .bg(bg)
-            .hover(move |s| s.bg(if selected { bg } else { theme::key_hover() }))
-            .text_size(px(13.))
+            .border(theme::KEY_BORDER)
+            .border_color(border)
+            .hover(move |s| s.bg(hover))
+            .text_size(px(15.))
             .text_color(theme::text())
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
@@ -974,6 +942,7 @@ impl KeyboardView {
                 this.set_hovered(target, *hovered, window.mouse_position(), cx)
             }))
             .children(self.dwell_progress(target).map(dwell_fill))
+            .into_any_element()
     }
 
     /// The Options menu, drawn over the keys.
@@ -984,23 +953,24 @@ impl KeyboardView {
                 let buttons: Vec<AnyElement> = choices
                     .iter()
                     .map(|choice| {
-                        self.menu_button(
-                            Target::Setting(*choice),
-                            choice.label(),
-                            choice.is_selected(&self.settings),
-                            cx,
-                        )
-                        .into_any_element()
+                        let target = Target::Setting(*choice);
+                        let style = if choice.is_selected(&self.settings) {
+                            ButtonStyle::Selected
+                        } else {
+                            ButtonStyle::Normal
+                        };
+                        let id = format!("options-{target:?}").into();
+                        self.menu_button(target, id, choice.label().into(), style, cx)
                     })
                     .collect();
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::GAP)
                     .child(
                         div()
-                            .w(px(170.))
-                            .text_size(px(13.))
+                            .w(px(190.))
+                            .text_size(px(15.))
                             .text_color(theme::text())
                             .child(*label),
                     )
@@ -1009,49 +979,68 @@ impl KeyboardView {
             })
             .collect();
         self.menu_overlay(cx)
-            .gap(px(10.))
-            .child(div().flex().flex_col().gap(px(10.)).children(rows))
-            .child(self.menu_button(Target::OptionsDone, "Done".into(), false, cx))
+            .gap(theme::GAP * 2.)
+            .child(menu_title("Panel Options"))
+            .child(div().flex().flex_col().gap(theme::GAP).children(rows))
+            .child(self.menu_button(
+                Target::OptionsDone,
+                "options-done".into(),
+                "Done".into(),
+                ButtonStyle::Normal,
+                cx,
+            ))
     }
 
-    /// A small icon-and-text button in the toolbar.
-    fn toolbar_button(
+    /// A borderless icon button in the title bar, lit while `on`.
+    fn title_button(
         &self,
         target: Target,
+        id: &'static str,
         icon: &'static str,
-        label: &'static str,
         on: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let bg = if on {
-            theme::key_locked()
-        } else {
-            theme::key()
-        };
         div()
-            .id(label)
+            .id(id)
             .flex_shrink_0()
             .relative()
-            .h(px(20.))
-            .px(px(6.))
+            .size(px(24.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .rounded(px(5.))
+            .justify_center()
+            .rounded(px(6.))
             .overflow_hidden()
-            .bg(bg)
-            .hover(move |s| s.bg(if on { bg } else { theme::key_hover() }))
-            .text_size(px(10.5))
-            .text_color(theme::text())
-            // The dwell fill rises behind the icon and label.
+            .when(on, |button| button.bg(theme::key_locked()))
+            .when(!on, |button| {
+                button.hover(|s| s.bg(theme::title_button_hover()))
+            })
+            // The dwell fill rises behind the icon.
             .children(self.dwell_progress(target).map(dwell_fill))
-            .child(svg().path(icon).size(px(12.)).text_color(theme::text()))
-            .child(label)
+            .child(svg().path(icon).size(px(16.)).text_color(theme::text()))
             .on_click(cx.listener(move |this, _, _, cx| this.click(target, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 this.set_hovered(target, *hovered, window.mouse_position(), cx)
             }))
     }
+}
+
+/// How a menu button is drawn.
+#[derive(Copy, Clone)]
+enum ButtonStyle {
+    Normal,
+    /// The current choice of a setting.
+    Selected,
+    /// Carries out something drastic, like shutting down.
+    Danger,
+}
+
+/// The heading of a menu.
+fn menu_title(title: &'static str) -> impl IntoElement {
+    div()
+        .text_size(px(16.))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(theme::text())
+        .child(title)
 }
 
 /// A translucent fill rising from the bottom of a target as a dwell click
@@ -1073,15 +1062,10 @@ impl Render for KeyboardView {
             .rows
             .iter()
             .map(|row| {
-                let mut offset = 0.;
                 let cells: Vec<AnyElement> = row
                     .cells
                     .iter()
-                    .map(|cell| {
-                        let el = self.render_cell(cell, offset, cx);
-                        offset += cell.width();
-                        el
-                    })
+                    .map(|cell| self.render_cell(cell, cx))
                     .collect();
                 div()
                     .flex()
@@ -1096,7 +1080,8 @@ impl Render for KeyboardView {
             .size_full()
             .flex()
             .flex_col()
-            .p(theme::PADDING)
+            .px(theme::PADDING)
+            .pb(theme::PADDING)
             .pt(theme::TOP_PADDING)
             .bg(theme::panel())
             .border_1()
@@ -1104,12 +1089,15 @@ impl Render for KeyboardView {
             .rounded(theme::PANEL_RADIUS)
             .opacity(self.fade.opacity(Instant::now()))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.pointer_moved(event, cx)))
-            .child(self.render_toolbar(cx))
+            .child(self.render_title_bar(cx))
             .child(
+                // Menus cover the suggestions and the keys, but not the
+                // title bar and its buttons.
                 div()
                     .relative()
                     .flex()
                     .flex_col()
+                    .child(self.render_suggestions(cx))
                     .children(rows)
                     .when(self.power.is_open(), |keys| {
                         keys.child(self.render_power_menu(cx))
@@ -1121,11 +1109,22 @@ impl Render for KeyboardView {
     }
 }
 
+/// Whether `key` is one of the half-height arrow keys.
+fn is_arrow(key: &Key) -> bool {
+    matches!(
+        key.action,
+        KeyAction::Named {
+            code: KeyCode::LEFT | KeyCode::RIGHT | KeyCode::UP | KeyCode::DOWN,
+            ..
+        }
+    )
+}
+
 /// A label size that fits `text` on one line of a key `width` units wide.
 fn fit_text(text: &str, width: f32) -> Pixels {
     /// Average advance of a lowercase sans-serif glyph, in ems.
     const EM_PER_CHAR: f32 = 0.63;
-    const MAX: f32 = 10.5;
+    const MAX: f32 = 14.;
     let available = f32::from(theme::UNIT * width - theme::GAP - px(10.));
     let chars = text.chars().count().max(1) as f32;
     px((available / (chars * EM_PER_CHAR)).min(MAX))
