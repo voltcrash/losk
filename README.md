@@ -86,15 +86,19 @@ Launch `losk` from a terminal or app launcher:
 ```sh
 losk            # open the keyboard immediately
 losk --hidden   # start hidden in the background (ideal for autostart)
+losk --toggle   # show or hide the keyboard (ideal for a keybinding)
 losk --help     # show available command-line options
 ```
 
 ### Showing and hiding the keyboard
 
-- **Top-right hot corner:** Push your pointer into the very top-right corner of the screen to show or hide the keyboard. Move the pointer back out and into the corner again to toggle.
+- **Top-right hot corner:** Push your pointer into the very top-right corner of any screen to show or hide the keyboard. Move the pointer back out and into the corner again to toggle.
 - **Close button:** Click the red button in the top-left corner of the keyboard panel to hide it.
+- **From the command line or a keybinding:** `losk --show`, `losk --hide`, and `losk --toggle` control the copy of `losk` that is already running.
 
-Hiding the keyboard keeps `losk` running in the background so it reopens instantly from the hot corner.
+The hot corner is part of the `losk` process, so `losk` has to be running for it to work — [autostart it](#autostart-with-your-compositor) to have the corner ready from login. Hiding the keyboard keeps `losk` running in the background so it reopens instantly.
+
+Only one `losk` runs per session. Launching it again (from a terminal or an app launcher) shows the keyboard of the running copy instead of opening a second one.
 
 ### Autostart with your compositor
 
@@ -112,6 +116,19 @@ To have `losk` ready in the background whenever you log in, add `losk --hidden` 
   ```kdl
   spawn-at-startup "losk" "--hidden"
   ```
+- **umbriel** (`~/.config/umbriel/config.toml`, under `[general]`):
+  ```toml
+  autostart = ["losk --hidden"]
+  ```
+
+### Toggle with a keybinding
+
+Bind `losk --toggle` to a key to show and hide the keyboard without the hot corner:
+
+- **Sway:** `bindsym $mod+k exec losk --toggle`
+- **Hyprland:** `bind = SUPER, K, exec, losk --toggle`
+- **niri:** `Mod+K { spawn "losk" "--toggle"; }` inside `binds { }`
+- **umbriel:** `"Mod+K" = { action = "spawn losk --toggle", repeat = false }` under `[keybinds]`
 
 ## Using losk
 
@@ -208,6 +225,7 @@ Out-of-range numeric values are automatically clamped to the nearest limit.
 
 ## Troubleshooting
 
+- **Pushing the pointer into the top-right corner does nothing:** Make sure `losk` is running (`pgrep -x losk`); the hot corner only exists while it does. Start it with `losk --hidden` and [add it to your compositor's autostart](#autostart-with-your-compositor). If it is running, check that nothing else, such as a bar or another hot corner, covers the very corner of the screen.
 - **The keyboard opens, but clicks don't type into apps:** Your Wayland compositor may not support virtual keyboards. Run `losk` from a terminal and check for a `keys will only be logged` warning — the error message next to it explains why key injection could not start.
 - **Wrong keyboard layout on a tablet or touchscreen:** Set `XKB_DEFAULT_LAYOUT` before launching (for example, `XKB_DEFAULT_LAYOUT=de losk`). When a physical keyboard is plugged in, `losk` automatically switches to its layout.
 - **Power menu doesn't lock or suspend:** Power actions use `systemd-logind` (`loginctl` / `systemctl`). Run `LOSK_POWER_DRY_RUN=1 losk` to verify the commands without running them, or check terminal logs for command errors.
