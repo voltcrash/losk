@@ -71,6 +71,12 @@ cd losk
 cargo install --path crates/losk
 ```
 
+To add `losk` to your app launcher, install its desktop entry too:
+
+```sh
+install -Dm644 data/losk.desktop ~/.local/share/applications/losk.desktop
+```
+
 > **Tip:** Make sure `~/.cargo/bin` is in your `$PATH` (the `rustup` installer adds this automatically). If you prefer to try `losk` without installing it, run `cargo run --release -p losk` from the cloned directory.
 
 ## Quick Start

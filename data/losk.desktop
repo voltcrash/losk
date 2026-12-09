@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=losk
+GenericName=On-Screen Keyboard
+Comment=Show the on-screen keyboard
+Exec=losk
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=keyboard;on-screen;osk;virtual;accessibility;
+StartupNotify=false
