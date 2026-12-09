@@ -9,7 +9,7 @@ mod keyboard;
 mod settings;
 mod theme;
 
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 
 use gpui::App;
 use losk_inject::{Injector, LogInjector, VirtualKeyboard};
@@ -65,6 +65,18 @@ fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("losk=info,warn"))
         .init();
 
+    // `--hide` never starts losk, so it only looks for a running one
+    // rather than claiming the socket.
+    if request == Request::Command(Command::Hide) {
+        if let Some(stream) = control::socket_path().and_then(|path| UnixStream::connect(path).ok())
+            && let Err(err) = control::send(stream, Command::Hide)
+        {
+            eprintln!("losk: could not reach the running losk: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let listener = match control::socket_path().map(|path| control::claim(&path)) {
         Some(Ok(Claim::Owner(listener))) => Some(listener),
         Some(Ok(Claim::Running(stream))) => {
@@ -85,10 +97,6 @@ fn main() {
             None
         }
     };
-    // Nothing is running to hide.
-    if request == Request::Command(Command::Hide) {
-        return;
-    }
     let show = request != Request::Hidden;
 
     gpui_platform::application()
